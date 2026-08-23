@@ -1,0 +1,51 @@
+.expandable-container {
+  border: 1px solid #888;
+  border-radius: 4px;
+  overflow: hidden;
+  margin-bottom: 10px;
+}
+
+.expandable-trigger {
+  width: 100%;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 12px;
+  /* background-color: #f7f8fb; */
+  border: none;
+  cursor: pointer;
+  font-size: 16px;
+  font-weight: bold;
+}
+
+.expandable-icon {
+  transition: transform 0.2s ease-in-out;
+}
+
+.expandable-icon.rotated {
+  transform: rotate(180deg);
+}
+
+/* CSS Grid dynamic height transition trick */
+.expandable-content-wrapper {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 0.25s ease-out;
+  /* background-color: #ffffff; */
+}
+
+.expandable-content-wrapper.open {
+  grid-template-rows: 1fr;
+}
+
+.expandable-content {
+  /* overflow: hidden; */
+  overflow-x: scroll;
+  padding: 0 12px;
+  /* background-color: #ffffff; */
+}
+
+/* Add padding only when expanded to avoid layout jitter during animation */
+.expandable-content-wrapper.open .expandable-content {
+  padding: 12px;
+}

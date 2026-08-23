@@ -1,0 +1,40 @@
+/* Overlay.css */
+.modal-backdrop {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background-color: rgba(0, 0, 0, 0.5); /* Dimmed backdrop */
+  display: flex;
+  justify-content: center;
+  align-items: stretch;
+  z-index: 9999; /* Ensures it stays on top of everything */
+}
+
+.modal-content {
+  background: #ffffff;
+  padding: 24px;
+  position: relative;
+  width: 100%;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch; /* smooth scrolling on iOS */
+}
+
+.modal-close {
+  position: absolute;
+  top: 10px;
+  right: 15px;
+  background: none;
+  border: none;
+  font-size: 24px;
+  cursor: pointer;
+}
+.modal-back {
+  position: absolute;
+  top: 10px;
+  left: 15px;
+  background: none;
+  border: none;
+  cursor: pointer;
+}

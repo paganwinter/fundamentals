@@ -1,0 +1,197 @@
+:root {
+  --text: #6b6375;
+  --text-h: #08060d;
+  --bg: #fff;
+  --border: #e5e4e7;
+  --code-bg: #f4f3ec;
+  --accent: #aa3bff;
+  --accent-bg: rgba(170, 59, 255, 0.1);
+  --accent-border: rgba(170, 59, 255, 0.5);
+  --social-bg: rgba(244, 243, 236, 0.5);
+  --shadow:
+    rgba(0, 0, 0, 0.1) 0 10px 15px -3px, rgba(0, 0, 0, 0.05) 0 4px 6px -2px;
+
+  --primary: #2563eb;
+  --primary-dark: #1e40af;
+  --success: #10b981;
+  --danger: #ef4444;
+  --warning: #f59e0b;
+  --gray-50: #f9fafb;
+  --gray-100: #f3f4f6;
+  --gray-200: #e6ebf3;
+  --gray-300: #d1d5db;
+  --gray-400: #9ca3af;
+  --gray-500: #6b7280;
+  --gray-600: #4b5563;
+  --gray-700: #374151;
+  --gray-800: #1f2937;
+  --gray-900: #111827;
+
+  --sans: system-ui, 'Segoe UI', Roboto, sans-serif;
+  --heading: system-ui, 'Segoe UI', Roboto, sans-serif;
+  --mono: ui-monospace, Consolas, monospace;
+
+  /* font: 16px/145% var(--sans); */
+  font: 14px/145% var(--sans);
+  letter-spacing: 0.18px;
+  color-scheme: light dark;
+  color: var(--text);
+  background: var(--bg);
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+
+  @media (max-width: 1024px) {
+    font-size: 16px;
+  }
+}
+
+[data-theme="dark"] {
+  --text: #c9c5d0;
+  --text-h: #f0eef5;
+  --bg: #0f1117;
+  --border: #2a2835;
+  --code-bg: #1a1825;
+  --accent: #bb6fff;
+  --accent-bg: rgba(187, 111, 255, 0.12);
+  --accent-border: rgba(187, 111, 255, 0.45);
+  --social-bg: rgba(26, 24, 37, 0.5);
+  --shadow:
+    rgba(0, 0, 0, 0.4) 0 10px 15px -3px, rgba(0, 0, 0, 0.2) 0 4px 6px -2px;
+
+  --gray-50: #16141e;
+  --gray-100: #1e1c28;
+  --gray-200: #272535;
+  --gray-300: #3a3750;
+  --gray-400: #6b6880;
+  --gray-500: #9994aa;
+  --gray-600: #b8b4c8;
+  --gray-700: #d0ccdf;
+  --gray-800: #e4e1ef;
+  --gray-900: #f0eef5;
+
+  color-scheme: dark;
+  color: var(--text);
+  background: var(--bg);
+}
+
+body {
+  margin: 0;
+  /* background: #f7f8fb; */
+  /* background: var(--gray-200); */
+}
+
+table {
+  border-collapse: collapse;
+}
+table tr {
+  border-bottom: 1px solid var(--border);
+}
+table tr:hover {
+  background: var(--gray-50);
+}
+table td {
+  padding: 5px;
+}
+
+
+details {
+  /* width: 100%; */
+  /* max-width: 600px; */
+  /* margin: 1rem 0; */
+  border: 1px solid var(--border);
+  /* border-radius: 8px; */
+  background-color: var(--bg);
+  /* overflow: hidden; */
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
+  /* font-family: system-ui, -apple-system, sans-serif; */
+  transition: box-shadow 0.2s ease;
+}
+details:hover {
+  /* box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1); */
+}
+details summary {
+  /* display: flex; */
+  /* justify-content: space-between; */
+  /* align-items: center; */
+  padding: 5px 8px;
+  /* list-style: none; */
+  cursor: pointer;
+  /* background-color: #f8f8f8; */
+  transition: background-color 0.2s ease;
+}
+_details summary::-webkit-details-marker {
+  display: none;
+}
+_details>div {
+  padding: 10px;
+  border-top: 1px solid #e2e8f0;
+  background-color: #ffffff;
+}
+_details:hover {
+  /* background-color: #f8fafc; */
+}
+_details[open] summary {
+}
+
+label {}
+
+
+button {
+  padding: 5px 8px;
+  margin: 5px 5px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--bg);
+  color: var(--text);
+  cursor: pointer;
+}
+select {
+  padding: 5px 8px;
+  margin: 5px 5px;
+  /* border: 1px solid #e2e8f0; */
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  /* background: #fff; */
+  background: var(--bg);
+  cursor: pointer;
+}
+input {
+  padding: 5px 8px;
+  margin: 5px 5px;
+  /* border: 1px solid #e2e8f0; */
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  /* background: #fff; */
+  background: var(--bg);
+  cursor: pointer;
+}
+
+label {
+  /* padding: 5px 8px; */
+  /* border: 1px solid #e2e8f0; */
+  /* border-radius: 5px; */
+  /* background: #fff; */
+  cursor: pointer;
+}
+
+.spinner {
+  border: 3px solid var(--gray-200);
+  border-top: 3px solid var(--primary);
+  border-radius: 50%;
+  width: 40px;
+  height: 40px;
+  animation: spin 1s linear infinite;
+}
+
+@keyframes spin {
+  0% { transform: rotate(0deg); }
+  100% { transform: rotate(360deg); }
+}
+
+.sml {
+  font-weight: 400;
+  font-size: 11px;
+  color: #888;
+}
