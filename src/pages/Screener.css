@@ -1,0 +1,646 @@
+/* Screener two-rail layout. All colors come from the theme vars in index.css. */
+
+.screener {
+  /* Control accent: the repo's blue --primary, not the purple link accent. */
+  --scr-accent: var(--primary);
+  --scr-accent-bg: rgba(37, 99, 235, 0.12);
+  --scr-accent-border: rgba(37, 99, 235, 0.55);
+  display: flex;
+  align-items: stretch;
+  overflow: hidden;
+  min-height: 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+}
+
+/* ---------- left rail ---------- */
+.scr-left {
+  width: 322px;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.scr-resizer {
+  flex: none;
+  width: 7px;
+  cursor: col-resize;
+  background: linear-gradient(to right, transparent 3px, var(--border) 3px, var(--border) 4px, transparent 4px);
+  touch-action: none;
+}
+.scr-logo {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 13px 16px 11px;
+  font-weight: 800;
+  font-size: 14px;
+  letter-spacing: 4px;
+  color: var(--text-h);
+  border-bottom: 1px solid var(--border);
+}
+.scr-logo::before,
+.scr-logo::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--border);
+}
+.scr-left-scroll {
+  /* size to the sections, shrink when they outgrow the rail - leftover height goes
+     to the bottom cluster so the saved panel fills it instead of a dead gap */
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+.scr-left-bottom {
+  flex: 1 0 auto;
+  border-top: 1px solid var(--border);
+  padding: 10px 12px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.scr-vis-tabs {
+  display: flex;
+  gap: 4px;
+  align-items: flex-end;
+  border-bottom: 1px solid var(--border);
+}
+/* collapsible sub-sections (SIP, Lumpsum, Rolling returns, Ratios & risk) */
+.scr-subsec {
+  border: none;
+  box-shadow: none;
+  background: transparent;
+}
+.scr-subsec > summary {
+  padding: 3px 0;
+  font-weight: 600;
+  font-size: 12px;
+  color: var(--text-h);
+}
+.scr-subsec .scr-sum {
+  margin: 1px 0 4px 14px;
+}
+.scr-clear {
+  margin: 0;
+  padding: 0 8px;
+  font-size: 11px;
+  border-radius: 999px;
+  color: var(--gray-500);
+}
+
+/* ---------- sections ---------- */
+.scr-section {
+  border: none;
+  box-shadow: none;
+  background: transparent;
+  border-bottom: 1px solid var(--border);
+}
+.scr-section > summary {
+  padding: 11px 16px;
+  font-weight: 700;
+  font-size: 13px;
+  letter-spacing: 1.6px;
+  text-transform: uppercase;
+  color: var(--text-h);
+}
+.scr-sum {
+  display: block;
+  margin-top: 2px;
+  font-weight: 400;
+  font-size: 11px;
+  letter-spacing: normal;
+  text-transform: none;
+  color: var(--gray-500);
+}
+.scr-section-body {
+  padding: 2px 16px 20px 26px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.scr-sub {
+  margin-left: 8px;
+  padding-left: 10px;
+  border-left: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.scr-subtitle {
+  font-weight: 600;
+  font-size: 12px;
+  color: var(--text-h);
+}
+.scr-field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.scr-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--gray-500);
+}
+.scr-field input,
+.scr-field select,
+.scr-field textarea {
+  margin: 0;
+  width: 100%;
+  box-sizing: border-box;
+  font: inherit;
+  color: var(--text);
+}
+.scr-fieldset {
+  border: none;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.scr-fieldset:disabled {
+  opacity: 0.4;
+  pointer-events: none;
+}
+
+/* nested mini-collapsibles (category pickers, advanced) */
+.scr-mini {
+  border: none;
+  box-shadow: none;
+  background: transparent;
+}
+.scr-mini > summary {
+  padding: 3px 0;
+  font-size: 12px;
+  color: var(--gray-500);
+}
+.scr-mini select,
+.scr-mini textarea {
+  margin: 4px 0 0;
+  width: 100%;
+  box-sizing: border-box;
+  font: inherit;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  padding: 5px 8px;
+}
+.scr-hint {
+  font-size: 11px;
+  color: var(--gray-400);
+}
+
+/* ---------- checkbox / radio groups (plain, no pills) ---------- */
+.scr-chips {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  align-items: center;
+}
+.scr-chips label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin: 0;
+  padding: 1px 0;
+  font-size: 12px;
+  color: var(--text);
+  white-space: nowrap;
+}
+.scr-chips label:has(input:checked) {
+  color: var(--text-h);
+}
+.scr-chips input {
+  margin: 0;
+  padding: 0;
+  accent-color: var(--scr-accent);
+}
+.scr-chips > button {
+  margin: 0;
+  padding: 1px 8px;
+  font-size: 11px;
+  border-radius: 999px;
+  color: var(--gray-500);
+}
+
+/* ---------- calculate + saved panel ---------- */
+.scr-calc {
+  width: 100%;
+  margin: 0;
+  padding: 10px;
+  font-weight: 700;
+  font-size: 13px;
+  letter-spacing: 1px;
+  border-radius: 6px;
+  border: 1px solid var(--scr-accent-border);
+  background: var(--scr-accent);
+  color: #fff;
+  cursor: pointer;
+}
+.scr-calc:disabled {
+  background: var(--gray-100);
+  color: var(--gray-400);
+  border-color: var(--border);
+  cursor: default;
+}
+.scr-msg {
+  min-height: 14px;
+  font-size: 11px;
+  color: var(--gray-500);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.scr-saved {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  overflow: hidden;
+}
+.scr-saved-tabs {
+  flex: none;
+  display: flex;
+  gap: 4px;
+  align-items: flex-end;
+  padding: 6px 8px 0;
+  border-bottom: 1px solid var(--border);
+}
+.scr-saved-list {
+  flex: 1 1 auto;
+  min-height: 84px;
+  overflow-y: auto;
+  padding: 6px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.scr-saved-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.scr-saved-item > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.scr-saved-item.removed .scr-saved-name {
+  text-decoration: line-through;
+  color: var(--gray-400);
+}
+.scr-saved-x {
+  margin-left: auto;
+  border: none;
+  background: none;
+  padding: 0 2px;
+  cursor: pointer;
+  color: var(--gray-400);
+  font-size: 13px;
+  line-height: 1;
+}
+.scr-saved-undo {
+  margin-left: auto;
+  border: none;
+  background: none;
+  padding: 0 2px 4px;
+  cursor: pointer;
+  color: var(--scr-accent);
+  font-size: 11px;
+  position: relative;
+}
+/* draining bar = time left before the removed row disappears (keep in sync with the 6s purge) */
+.scr-saved-undo::after {
+  content: '';
+  position: absolute;
+  left: 2px;
+  right: 2px;
+  bottom: 1px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--scr-accent);
+  transform-origin: left;
+  animation: scr-undo-drain 6s linear forwards;
+}
+@keyframes scr-undo-drain {
+  from { transform: scaleX(1); }
+  to { transform: scaleX(0); }
+}
+.scr-saved-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex: none;
+}
+.scr-saved-empty {
+  padding: 8px 2px;
+  font-size: 12px;
+  color: var(--gray-400);
+}
+
+/* ---------- right rail ---------- */
+.scr-right {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.scr-tabs {
+  flex: none;
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+  padding: 8px 12px 0;
+  border-bottom: 1px solid var(--border);
+}
+.scr-tab {
+  margin: 0;
+  padding: 8px 18px;
+  border: 1px solid transparent;
+  border-bottom: none;
+  border-radius: 6px 6px 0 0;
+  background: transparent;
+  color: var(--gray-500);
+  font-weight: 600;
+}
+.scr-tab.active {
+  position: relative;
+  top: 1px;
+  border-color: var(--border);
+  background: var(--bg);
+  color: var(--text-h);
+}
+.scr-tab--sm {
+  padding: 5px 14px;
+  font-size: 12px;
+}
+.scr-tabs-meta {
+  margin-left: auto;
+  padding-bottom: 8px;
+  font-size: 12px;
+  color: var(--gray-500);
+}
+.scr-tabpanel {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: 0;
+}
+.scr-tables {
+  padding: 0 12px 12px;
+}
+.scr-charts {
+  padding: 12px;
+}
+.scr-tables table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--bg);
+  box-shadow: 0 1px 0 var(--border);
+}
+/* fund name column stays put while the stats scroll horizontally */
+.scr-tables td:first-child,
+.scr-tables th:first-child {
+  position: sticky;
+  left: 0;
+  background: var(--bg);
+  z-index: 1;
+}
+.scr-tables thead th:first-child {
+  z-index: 3;
+}
+/* numbers read best right-aligned; the name column is excluded */
+.scr-tables td:not(:first-child) {
+  text-align: right;
+}
+/* tooltips show on plain hover - no help cursor, no underline */
+.tip {
+  cursor: inherit;
+}
+
+/* grouped header row + pinned benchmark/average rows.
+   Sticky offsets (--h1/--h2/--h3) are measured heights set on the table element. */
+.scr-tables thead tr:first-child th {
+  top: 0;
+}
+.scr-tables thead tr:nth-child(2) th {
+  top: var(--h1, 0px);
+}
+.scr-tables thead th {
+  z-index: 3;
+}
+.scr-tables thead th:first-child {
+  z-index: 5;
+}
+.scr-thead-groups th {
+  text-align: center;
+  font-size: 11px;
+  letter-spacing: 0.6px;
+  text-transform: capitalize;
+  color: var(--gray-500);
+  padding: 6px 10px 2px;
+}
+/* separators between column groups, carried through both header rows */
+.scr-thead-groups th + th {
+  border-left: 1px solid var(--border);
+}
+/* wide groups: the centered title would sit off-screen — stick it into view instead */
+.scr-group-label {
+  display: inline-block;
+  position: sticky;
+  left: calc(var(--w1, 300px) + 12px);
+  right: 12px;
+}
+.scr-tables thead tr:nth-child(2) th:not(:first-child) {
+  text-align: center;
+  white-space: nowrap; /* the sort caret must not wrap the label to two lines */
+}
+.scr-tables thead th.scr-gs {
+  border-left: 1px solid var(--border);
+}
+.scr-tables .scr-pin-bm td,
+.scr-tables .scr-pin-avg td {
+  position: sticky;
+  z-index: 2;
+  background: var(--bg);
+  box-shadow: 0 1px 0 var(--border);
+}
+.scr-tables .scr-pin-bm td {
+  top: var(--h2, 0px);
+}
+.scr-tables .scr-pin-avg td {
+  top: var(--h3, 0px);
+}
+.scr-tables .scr-pin-bm td:first-child,
+.scr-tables .scr-pin-avg td:first-child {
+  z-index: 4;
+}
+/* the pinned aggregate row's label is a button that flips average <-> median */
+.scr-avg-toggle {
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: none;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+/* thin progress bar under the calculate button */
+.scr-progress {
+  height: 3px;
+  border-radius: 2px;
+  background: var(--gray-100);
+  overflow: hidden;
+}
+.scr-progress > div {
+  height: 100%;
+  background: var(--scr-accent);
+  transition: width 0.2s ease;
+}
+.scr-precalc {
+  padding: 10px 2px;
+  font-size: 13px;
+  color: var(--gray-500);
+}
+
+/* category group rows + fund rows */
+.scr-tables .scr-cat-row td,
+.scr-cat-row td {
+  padding: 7px 8px;
+  background: var(--gray-50);
+  cursor: pointer;
+  font-size: 13px;
+  white-space: nowrap;
+  text-align: left;
+}
+.scr-cat-label {
+  position: sticky;
+  left: 12px;
+  display: inline-block;
+  width: max-content;
+}
+.scr-cat-caret {
+  display: inline-block;
+  width: 14px;
+  color: var(--gray-500);
+}
+.scr-fund-cell {
+  padding-left: 22px;
+}
+.scr-fund-meta {
+  font-size: 12px;
+  color: var(--gray-500);
+  padding-left: 2px;
+}
+.scr-mark {
+  border: none;
+  background: none;
+  cursor: pointer;
+  margin: 0 2px 0 0;
+  padding: 2px 0;
+  /* fixed box so the name never shifts when the outline glyph swaps for the emoji */
+  display: inline-block;
+  width: 21px;
+  text-align: center;
+  font-size: 13px;
+  line-height: 1;
+  vertical-align: middle;
+}
+.scr-mark.off {
+  color: var(--gray-400);
+}
+.scr-mark.fav-on {
+  color: #dc2626;
+}
+.scr-mark.short-on {
+  color: #16a34a;
+}
+
+/* pre-calculate: one independently-scrolling block per selected category */
+.scr-precalc-cats {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.scr-cat-block {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  display: flex;
+  flex-direction: column;
+  height: 28vh;
+  min-height: 130px;
+  overflow: hidden;
+  resize: vertical;
+}
+/* few categories = no reason to cram them into 28vh scrollers */
+.scr-cat-block:only-child {
+  height: 72vh;
+}
+.scr-cat-block:first-child:nth-last-child(2),
+.scr-cat-block:first-child:nth-last-child(2) ~ .scr-cat-block {
+  height: 42vh;
+}
+.scr-cat-block-head {
+  flex: none;
+  padding: 7px 10px;
+  background: var(--gray-50);
+  border-bottom: 1px solid var(--border);
+  font-size: 13px;
+}
+.scr-cat-block-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 4px 10px 8px;
+  /* as many columns as fit (2-3 on a normal screen) */
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  column-gap: 22px;
+  align-content: start;
+}
+.scr-cat-block-item {
+  padding: 5px 0;
+  border-bottom: 1px solid var(--border);
+}
+.scr-cat-block-item:last-child {
+  border-bottom: none;
+}
+
+/* ---------- small screens: stack the rails ---------- */
+@media (max-width: 900px) {
+  .screener {
+    flex-direction: column;
+    height: auto !important;
+  }
+  .scr-left {
+    width: auto !important;
+    border-bottom: 1px solid var(--border);
+  }
+  .scr-resizer {
+    display: none;
+  }
+  .scr-left-scroll {
+    overflow-y: visible;
+  }
+  /* keep an internal scroller so the sticky headers + pinned rows still work */
+  .scr-tabpanel {
+    overflow: auto;
+    max-height: 85vh;
+  }
+}

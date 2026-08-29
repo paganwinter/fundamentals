@@ -20,6 +20,8 @@ import {
 } from '../utils/utils.js';
 import { BENCHMARKS } from '../utils/constants.js';
 
+import './Screener.css';
+
 
 const BASE = 'https://paganwinter.github.io/mf-data/data';
 const FUNDS_URL = `${BASE}/funds-all.json`;
@@ -30,12 +32,17 @@ const TRAILING_RETURNS_MONTHS = [1, 3, 6];
 const TRAILING_RETURNS_YEARS = [1, 3, 5, 7, 10, 15];
 
 // ⭐ ✅ 📌 🩵 💙 ♥️ 🟢 🔵 ❇️
+// Text-presentation glyphs (VS15) - the emoji forms render as heavy colored boxes that
+// clash with the outline ♡ / ✓ off-states; color comes from CSS instead.
 const icons = {
-  shortlist: '✅',
-  favourite: '♥️',
+  shortlist: '✔︎',
+  favourite: '♥︎',
 };
 
-const rangeSelector = {
+const HC_ACCENT = '#2563eb'; // the repo's --primary blue
+
+// Theme-aware: Highcharts' default button/navigator colors ignore the app theme.
+const rangeSelectorHC = (c) => ({
   enabled: true,
   selected: 10,         // index of the button active on load ('All' here)
   inputEnabled: false,  // hides the from/to date pickers
@@ -51,12 +58,34 @@ const rangeSelector = {
     { type: 'year', count: 10, text: '10Y' },
     { type: 'all', text: 'All' },
   ],
-};
+  labelStyle: { color: c.text },
+  buttonTheme: {
+    fill: c.bg,
+    stroke: c.border,
+    'stroke-width': 1,
+    r: 4,
+    style: { color: c.text },
+    states: {
+      hover: { fill: c.gridLine, style: { color: c.text } },
+      select: { fill: HC_ACCENT, stroke: HC_ACCENT, style: { color: '#fff', fontWeight: '600' } },
+      disabled: { style: { color: c.gray400 } },
+    },
+  },
+});
+
+const navigatorHC = (c) => ({
+  enabled: true,
+  height: 28,
+  outlineColor: c.border,
+  maskFill: 'rgba(37, 99, 235, 0.14)',
+  series: { lineWidth: 1 },
+  handles: { backgroundColor: c.bg, borderColor: c.gray400 },
+  xAxis: { labels: { style: { color: c.text } }, gridLineColor: c.gridLine },
+});
 
 const {
   colorGradient,
   returnsColor,
-  percentColor,
 
   getNavOnOrAfter,
   getNavOnOrBefore,
@@ -232,15 +261,15 @@ function processFund(fund) {
 
 
 function CheckboxGroup(props) {
-  let { options, values, onChange, onlyOne = false } = props;
+  let { options, values, onChange, onlyOne = false, showClear = true } = props;
 
   // const [selectedValues, setSelectedValues] = useState([]);
 
   const handleCheckboxChange = (event) => {
     const { value, checked } = event.target;
     if (onlyOne) {
-      // onChange(checked ? [value] : []);
-      onChange([value]);
+      // Unchecking the active one clears the selection (nothing plotted until picked).
+      onChange(checked ? [value] : []);
     } else {
       if (checked) {
         // Add the item if checked
@@ -260,12 +289,12 @@ function CheckboxGroup(props) {
   // };
 
   return (<>
-    <span style={{}}>
-      <button onClick={() => { onChange([]); }}>Clear</button>
+    <span className="scr-chips">
+      {showClear && <button onClick={() => { onChange([]); }}>Clear</button>}
       {options.map((option, i) => {
         const isChecked = values.includes(option.value);
         return (<React.Fragment key={i}>
-          <label key={option.value} style={{marginRight: 0}}>
+          <label key={option.value} title={option.title}>
             <input
               type="checkbox"
               value={option.value}
@@ -282,91 +311,239 @@ function CheckboxGroup(props) {
 }
 
 
-function FilterControls({ filters, setFilters, amfiCategories, customCategories, allFunds }) {
+// Textbook definitions surfaced as tooltips on labels and column headers.
+const DEFS = {
+  rolling: 'Rolling returns: the return over EVERY possible N-year window in the period (rolled forward daily), not one fixed start-to-end. Shows consistency and removes start-date luck.',
+  trailing: 'Trailing return: point-to-point return from exactly N ago to the latest NAV. Annualised (CAGR) for periods over a year.',
+  trailingSip: 'XIRR of a monthly SIP started N years ago and held to the latest NAV.',
+  annual: 'Calendar-year return: 31 Dec to 31 Dec.',
+  ytd: 'Year-to-date: return from 31 Dec of last year to the latest NAV.',
+  lifetime: 'CAGR from the fund’s first available NAV to the latest.',
+  customLumpsum: 'CAGR and final value of a one-time investment on your chosen buy/sell dates (Personalise).',
+  customSip: 'XIRR and final value of your monthly SIP over your chosen dates (Personalise). XIRR = internal rate of return for irregular cashflows, the standard measure for SIPs.',
+  std: 'Standard deviation: how widely returns swing around their average (total volatility). Lower = steadier.',
+  alpha: 'Alpha: return above what the fund’s beta says it should earn given the benchmark’s move (CAPM excess return). Positive = the fund added value. Higher is better.',
+  beta: 'Beta: sensitivity to the benchmark. 1 moves in line with it, above 1 amplifies its moves, below 1 dampens them.',
+  sharpe: 'Sharpe ratio: (return − risk-free rate) ÷ standard deviation. Return earned per unit of total risk. Higher is better.',
+  sortino: 'Sortino ratio: like Sharpe but divides by downside deviation only, so upside swings aren’t penalised. Higher is better.',
+  rsquared: 'R-squared: how much of the fund’s movement is explained by the benchmark (0–100). High = index-like, low = independent of the benchmark.',
+  capture: 'Capture ratio: upside capture ÷ downside capture. Upside = % of benchmark gains kept in rising months; downside = % of benchmark losses taken in falling ones. Above 1 = gains more than it loses vs the index.',
+  maxdd: 'Max drawdown: the deepest peak-to-trough fall in the period, and how long it lasted. Smaller is better.',
+  benchmark: 'Index used as the reference for alpha, beta, R², capture ratios and outperformance stats.',
+  vintage: 'Keep only funds whose NAV history starts on or before this date — i.e. funds at least this old.',
+  // rolling-stat columns
+  rrAvg: 'Mean of all rolling-window returns.',
+  rrMedian: 'Middle value of all rolling-window returns — the typical outcome, robust to outliers.',
+  rrMin: 'Worst single rolling window.',
+  rrMax: 'Best single rolling window.',
+  rrRange: 'Max − min across windows. Smaller = more consistent.',
+  rrP25: '25% of windows returned less than this.',
+  rrP75: '75% of windows returned less than this.',
+  rrIqr: 'P75 − P25: spread of the middle half of outcomes. Smaller = more consistent.',
+  rrStd: 'Standard deviation across windows — consistency of outcomes.',
+  rrNegRate: '% of rolling windows that ended with a negative return.',
+  rrOutperf: '% of rolling windows that beat the benchmark over the same window.',
+  rrCount: 'Number of rolling windows measured.',
+};
+
+// Tooltips for the column-group toggles in Visualise.
+const GROUP_TIPS = {
+  trailing_short: 'Short-horizon point-to-point returns: 1 day, 1 week, 1/3/6 months back from the latest NAV.',
+  trailing_long: 'Longer trailing returns: YTD, lifetime, and N-year CAGRs plus N-year SIP XIRRs.',
+  annual: 'Calendar-year returns — each column is one year, 31 Dec to 31 Dec.',
+  custom: 'Your Personalise scenario: the custom lumpsum CAGR and custom SIP XIRR columns.',
+  rolling_lumpsum: 'Rolling lumpsum returns — CAGR over every possible N-year window, rolled daily. Shows consistency, not start-date luck.',
+  rolling_sip: 'Rolling SIP returns — XIRR of a monthly SIP over every possible N-year window.',
+  ratios: 'Risk & ratio columns: capture ratio, std dev, beta, R², alpha, Sharpe, Sortino, max drawdown.',
+};
+
+const COLUMN_TIPS = [
+  ['ret_trail_sip', DEFS.trailingSip],
+  ['ret_trail', DEFS.trailing],
+  ['ret_annual', DEFS.annual],
+  ['ret_lifetime', DEFS.lifetime],
+  ['ret_ytd', DEFS.ytd],
+  ['ret_cust_lump', DEFS.customLumpsum],
+  ['ret_cust_sip', DEFS.customSip],
+  ['capture_ratio', DEFS.capture],
+  ['std_', DEFS.std],
+  ['beta_', DEFS.beta],
+  ['rsquared_', DEFS.rsquared],
+  ['alpha_', DEFS.alpha],
+  ['sharpe_', DEFS.sharpe],
+  ['sortino_', DEFS.sortino],
+  ['max_dd', DEFS.maxdd],
+];
+const RR_STAT_TIPS = {
+  avg: DEFS.rrAvg, median: DEFS.rrMedian, min: DEFS.rrMin, max: DEFS.rrMax,
+  range: DEFS.rrRange, p25: DEFS.rrP25, p75: DEFS.rrP75, iqr: DEFS.rrIqr,
+  std: DEFS.rrStd, negativeRate: DEFS.rrNegRate, bmOutperfRate: DEFS.rrOutperf, count: DEFS.rrCount,
+};
+function columnTip(id) {
+  if (id.startsWith('rr_')) {
+    const stat = Object.keys(RR_STAT_TIPS).find(key => id.endsWith(`_${key}`) || id.endsWith(key));
+    return stat ? `${RR_STAT_TIPS[stat]}\n\n${DEFS.rolling}` : DEFS.rolling;
+  }
+  const hit = COLUMN_TIPS.find(([prefix]) => id.startsWith(prefix));
+  return hit ? hit[1] : undefined;
+}
+
+
+// Heat map cell color: diverge around the cohort AVERAGE - green above it, red below
+// (direction-aware; `rel` and `center` are both 0..1 with 1 = best). Alpha colors read
+// correctly over both themes, so cell text keeps the theme color.
+function heatColor(rel, center) {
+  if (!Number.isFinite(rel) || !Number.isFinite(center)) return undefined;
+  const up = rel >= center;
+  const span = up ? (1 - center) : center;
+  const t = span > 0 ? Math.min(1, Math.abs(rel - center) / span) : 0;
+  const alpha = 0.05 + t * 0.4;
+  return up ? `rgba(16, 185, 129, ${alpha.toFixed(3)})` : `rgba(239, 68, 68, ${alpha.toFixed(3)})`;
+}
+
+function Section({ title, hint, defaultOpen = false, summary, id, children }) {
+  const [open, setOpen] = useState(defaultOpen);
+  return (
+    <details id={id} className="scr-section" open={open} onToggle={e => setOpen(e.currentTarget.open)}>
+      <summary title={hint}>
+        {title}
+        {!open && summary && <span className="scr-sum">{summary}</span>}
+      </summary>
+      <div className="scr-section-body">{children}</div>
+    </details>
+  );
+}
+
+// Drag handle between the rails; width is written straight to the aside and remembered.
+const STORAGE_KEY_RAIL_WIDTH = 'mf-screener-storage:railWidth';
+function RailResizer({ railRef }) {
+  const onPointerDown = (e) => {
+    e.preventDefault();
+    const rail = railRef.current;
+    if (!rail) return;
+    const startX = e.clientX;
+    const startWidth = rail.getBoundingClientRect().width;
+    const move = (ev) => {
+      const width = Math.min(560, Math.max(240, startWidth + ev.clientX - startX));
+      rail.style.width = `${width}px`;
+    };
+    const up = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      try { localStorage.setItem(STORAGE_KEY_RAIL_WIDTH, rail.style.width); } catch { /* ignore */ }
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+  };
+  return <div className="scr-resizer" onPointerDown={onPointerDown} />;
+}
+
+// Collapsible sub-section inside a Section - shows a one-line recap when closed.
+function SubSection({ title, tip, summary, defaultOpen = true, children }) {
+  const [open, setOpen] = useState(defaultOpen);
+  return (
+    <details className="scr-subsec" open={open} onToggle={e => setOpen(e.currentTarget.open)}>
+      <summary>
+        <span className={tip ? 'tip' : undefined} title={tip}>{title}</span>
+        {!open && summary && <span className="scr-sum">{summary}</span>}
+      </summary>
+      <div className="scr-sub">{children}</div>
+    </details>
+  );
+}
+
+function Field({ label, tip, action, children }) {
+  return (
+    <div className="scr-field">
+      <span className="scr-label">
+        <span className={tip ? 'tip' : undefined} title={tip}>{label}</span>
+        {action}
+      </span>
+      {children}
+    </div>
+  );
+}
+
+function RadioChips({ name, options, value, onChange }) {
+  return (
+    <div className="scr-chips">
+      {options.map(option => (
+        <label key={option.value}>
+          <input type="radio" name={name} checked={value === option.value} onChange={() => onChange(option.value)} />
+          <span>{option.label}</span>
+        </label>
+      ))}
+    </div>
+  );
+}
+
+// One fund's two-line label: mark buttons + name, then code + age. Used in the table and the
+// pre-calculate category blocks.
+function FundLabel({ info, favourites, shortlist, toggleFavourites, toggleShortlist }) {
+  const code = info.amfiCode;
+  const isFav = favourites.has(code);
+  const isShort = shortlist.has(code);
   return (<>
-    <div className="filters">
-      <div style={{ display: 'flex'}}>
-        <div style={{minWidth: 500}}>
-          <details open>
-            <summary>AMFI Categories</summary>
-            <select multiple size={10} value={filters.amfiCategories} onChange={e => setFilters((prev) => ({...prev, amfiCategories: Array.from(e.target.selectedOptions, option => option.value)}))} style={{ appearance: 'base-select' }}>
-              <option value="">All</option>
-              {amfiCategories.map((cat, i) => {
-                const catFunds = allFunds.filter(f => f.amfiCategory === cat);
-                const catFundsCount = String(catFunds.length).padEnd(3, '');
-                return <option key={i} value={cat} style={{_fontFamily: 'monospace'}}>{cat} ({catFundsCount})</option>;
-              })}
-            </select>
-          </details>
-          <details>
-            <summary>Custom Categories</summary>
-            <select multiple size={10} value={filters.customCategories} onChange={e => setFilters((prev) => ({...prev, customCategories: Array.from(e.target.selectedOptions, option => option.value)}))} style={{ appearance: 'base-select' }}>
-              <option value="">All</option>
-              {customCategories.map((cat, i) => {
-                const catFunds = allFunds.filter(f => f.customCategory === cat);
-                const catFundsCount = String(catFunds.length).padEnd(3, '');
-                return <option key={i} value={cat} style={{_fontFamily: 'monospace'}}>{cat} ({catFundsCount})</option>;
-              })}
-            </select>
-          </details>
-        </div>
-
-        <div>
-          <label>
-            <div>Direct/Regular</div>
-            <select value={filters.directRegular} onChange={e => setFilters((prev) => ({...prev, directRegular: e.target.value}))} style={{}}>
-              <option value="">All</option>
-              <option value="exclude-regular">Exclude Regular</option>
-              <option value="exclude-direct">Exclude Direct</option>
-              <option value="regular">Only Regular</option>
-              <option value="direct">Only Direct</option>
-            </select>
-          </label>
-
-          <label>
-            <div>Growth/Dividend</div>
-            <select value={filters.growthDividend} onChange={e => setFilters((prev) => ({...prev, growthDividend: e.target.value}))} style={{}}>
-              <option value="">All</option>
-              <option value="exclude-dividend">Exclude Dividend</option>
-              <option value="exclude-growth">Exclude Growth</option>
-              <option value="dividend">Only Dividend</option>
-              <option value="growth">Only Growth</option>
-            </select>
-          </label>
-
-          <label>
-            <div>Older than</div>
-            <input type="date" value={filters.startDate} onChange={e => setFilters((prev) => ({...prev, startDate: e.target.value}))}></input>
-          </label>
-
-          <div>
-            {/* <button onClick={() => setFilters((prev) => ({...prev, onlyShortlist: (prev.onlyShortlist ? false : true)}))} style={{ border: 'none', background: 'none', cursor: 'pointer', margin: '0 5px 0 0', padding: 2, opacity: filters.onlyShortlist ? 1 : 0.25 }}>{icons.shortlist}</button> */}
-            <label style={{ margin: '5px 0', padding: 5, border: '1px solid var(--border)', borderRadius: 6, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 4 }}>
-              <input type="checkbox" style={{display: 'none'}} checked={filters.onlyShortlist} onChange={e => setFilters((prev) => ({...prev, onlyShortlist: e.target.checked}))}></input>
-              <span><span style={{opacity: filters.onlyShortlist ? 1 : 0.25}}>{icons.shortlist}</span> <span style={{fontWeight: filters.onlyShortlist ? 'bold' : 'normal'}}>Only Shortlist</span></span>
-            </label>
-          </div>
-          <div>
-            <label style={{ margin: '5px 0', padding: 5, border: '1px solid var(--border)', borderRadius: 6, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 4 }}>
-              <input type="checkbox" style={{display: 'none'}} checked={filters.onlyFavourites} onChange={e => setFilters((prev) => ({...prev, onlyFavourites: e.target.checked}))}></input>
-              <span><span style={{opacity: filters.onlyFavourites ? 1 : 0.25}}>{icons.favourite}</span> <span style={{fontWeight: filters.onlyFavourites ? 'bold' : 'normal'}}>Only Favourites</span></span>
-            </label>
-          </div>
-        </div>
-      </div>
-
-      <div style={{ display: 'flex'}}>
-        <label>
-          <div>Name</div>
-          <input type="search" size={50} value={filters.name} onChange={e => setFilters((prev) => ({...prev, name: e.target.value}))}></input>
-        </label>
-        <label>
-          <div>Query Expression</div>
-          <textarea rows={2} cols={50} value={filters.expression} onChange={e => setFilters((prev) => ({...prev, expression: e.target.value}))}></textarea>
-        </label>
-      </div>
+    <div>
+      <button className={`scr-mark ${isFav ? 'fav-on' : 'off'}`} onClick={() => toggleFavourites(code)}
+        title={isFav ? 'Favourited — click to remove' : 'Add to favourites (favourites can be charted)'}>{isFav ? icons.favourite : '♡'}</button>
+      <button className={`scr-mark ${isShort ? 'short-on' : 'off'}`} onClick={() => toggleShortlist(code)}
+        title={isShort ? 'Shortlisted — click to remove' : 'Add to shortlist'}>{isShort ? icons.shortlist : '✓'}</button>
+      <span>{formatFundName(info.name)}</span>
+    </div>
+    <div className="scr-fund-meta">
+      <span>{code}</span> <span>({info.ageYears}Y {info.ageMonths}M)</span>
     </div>
   </>);
+}
+
+// Fixed-height list of saved funds; fills up as you shortlist/favourite in the table.
+// Removing here strikes the row with an undo link for a few seconds, then it disappears.
+function SavedFundsPanel({ allFunds, shortlist, favourites, toggleShortlist, toggleFavourites }) {
+  const [tab, setTab] = useState('shortlist');
+  const [removed, setRemoved] = useState([]); // [{ code, list }]
+
+  const codes = tab === 'shortlist' ? shortlist : favourites;
+  const toggle = tab === 'shortlist' ? toggleShortlist : toggleFavourites;
+  const removedCodes = new Set(removed.filter(r => r.list === tab).map(r => r.code));
+  const funds = allFunds.filter(f => codes.has(f.amfiCode) || removedCodes.has(f.amfiCode));
+
+  const remove = (code) => {
+    const list = tab;
+    toggle(code);
+    setRemoved(prev => [...prev, { code, list }]);
+    setTimeout(() => setRemoved(prev => prev.filter(r => !(r.code === code && r.list === list))), 6000);
+  };
+  const undo = (code) => {
+    toggle(code);
+    setRemoved(prev => prev.filter(r => !(r.code === code && r.list === tab)));
+  };
+
+  return (
+    <div className="scr-saved">
+      <div className="scr-saved-tabs">
+        <button className={`scr-tab scr-tab--sm ${tab === 'shortlist' ? 'active' : ''}`} onClick={() => setTab('shortlist')}>Shortlist ({shortlist.size})</button>
+        <button className={`scr-tab scr-tab--sm ${tab === 'favourites' ? 'active' : ''}`} onClick={() => setTab('favourites')}>Favourites ({favourites.size})</button>
+      </div>
+      <div className="scr-saved-list">
+        {funds.length === 0 && <div className="scr-saved-empty">
+          {tab === 'shortlist' ? 'Nothing shortlisted yet — tick funds in the table' : 'No favourites yet — heart funds in the table'}
+        </div>}
+        {funds.map(fund => {
+          const isRemoved = removedCodes.has(fund.amfiCode);
+          return (
+            <div key={fund.amfiCode} className={`scr-saved-item ${isRemoved ? 'removed' : ''}`} title={fund.name}>
+              <span className="scr-saved-dot" style={{ background: fundColor(fund) }} />
+              <span className="scr-saved-name">{formatFundName(fund.name)}</span>
+              {isRemoved
+                ? <button className="scr-saved-undo" onClick={() => undo(fund.amfiCode)}>undo</button>
+                : <button className="scr-saved-x" title={`Remove from ${tab}`} onClick={() => remove(fund.amfiCode)}>✕</button>}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
 }
 
 
@@ -396,10 +573,11 @@ function FilterControls({ filters, setFilters, amfiCategories, customCategories,
 //   '#ff9d3a', '#f4a022', '#d83034', '#7e4794', '#59a89c',
 //   '#36b700', '#9d2c00', '#0b81a2',
 // ];
+// Heavier, deeper hues - readable lines on both themes without the neon glare.
 const CHART_COLORS = [
-  '#E6194B', '#077e17', '#d65120', '#4363D8', '#f5a243',
-  '#88219a', '#42D4F4', '#dd53d6', '#20d808', '#f276a4',
-  '#469990', '#b97bff', '#955710',
+  '#b91c1c', '#1d4ed8', '#047857', '#7c3aed', '#b45309',
+  '#0e7490', '#be185d', '#4d7c0f', '#6d28d9', '#c2410c',
+  '#0f766e', '#a21caf', '#92400e',
 ];
 function stringToColor(str, customColorPalette) {
   const colorPalette = customColorPalette ?? CHART_COLORS; // Use provided palette or default palette
@@ -440,30 +618,42 @@ function useIsDark() {
 }
 const toTs = dateStr => new Date(dateStr).getTime();
 
-const RR_WINDOWS = Array.from({ length: 15 }, (_, i) => i + 1);
+// A trimmed, ample set of window-year choices; any already-saved selection outside it stays visible.
+const YEAR_OPTIONS = [1, 2, 3, 5, 7, 10, 15];
+const yearOptionsWith = (selected = []) => [...new Set([...YEAR_OPTIONS, ...selected.filter(Number.isFinite)])].sort((a, b) => a - b);
+
+// How-to-read definitions for the distribution/box-plot visuals (surfaced as tooltips).
+const CHART_DEFS = {
+  distribution: 'Takes every rolling window\'s return and buckets it into ranges, showing how often each outcome happened. Tall where outcomes cluster; a wide spread means inconsistent results.',
+  histogram: 'Counts how many rolling windows landed in each return bucket. Tall bars = common outcomes. A narrow cluster means consistent returns; bars far left are windows that lost money.',
+  smooth: 'The same histogram drawn as a smooth curve — easier to compare several funds\' shapes on one chart. Peaks = typical outcomes, width = consistency.',
+  cumulative: 'For each return level: what share of rolling windows earned THAT MUCH OR LESS. Read it like a report card — where a curve crosses 50% is that fund\'s median; a steeper curve = more consistent; a curve sitting further RIGHT beats the other at every percentile. Where it crosses 0% return tells you how often the fund lost money.',
+  boxplot: 'Five-number summary of all rolling windows. The box is the middle half of outcomes (P25 to P75), the line inside is the median, whiskers reach the best and worst single windows. Higher box = better returns; shorter box = more consistent.',
+};
 
 const DIST_MODES = [
-  { id: 'column', label: 'Histogram (columns)', seriesType: 'column', cumulative: false },
-  { id: 'spline', label: 'Histogram (smooth)', seriesType: 'spline', cumulative: false },
-  { id: 'cumulative', label: 'Cumulative frequency', seriesType: 'spline', cumulative: true },
+  { id: 'column', label: 'Histogram (columns)', tip: CHART_DEFS.histogram, seriesType: 'column', cumulative: false },
+  { id: 'spline', label: 'Histogram (smooth)', tip: CHART_DEFS.smooth, seriesType: 'spline', cumulative: false },
+  { id: 'cumulative', label: 'Cumulative frequency', tip: CHART_DEFS.cumulative, seriesType: 'spline', cumulative: true },
 ];
 
 const STORAGE_KEY_FILTERS = 'mf-screener-storage:filters';
 const STORAGE_KEY_OPTIONS_INPUTS = 'mf-screener-storage:inputOptions';
 const STORAGE_KEY_OPTIONS_CHARTS = 'mf-screener-storage:chartOptions';
-const STORAGE_KEY_SHORTLIST = 'mf-screener-storage:shortlist-';
+const STORAGE_KEY_SHORTLIST = 'mf-screener-storage:shortlist';
+const STORAGE_KEY_SHORTLIST_LEGACY = 'mf-screener-storage:shortlist-'; // old key had a stray hyphen
 const STORAGE_KEY_FAVORITES = 'mf-screener-storage:favorites';
+const STORAGE_KEY_BENCHMARK = 'mf-screener-storage:benchmark';
 
 const CHART_DEFAULTS = {
   type: 'lumpsum',
   windowYears: 5,
   // rollingStartDate: '2015-01-01',
-  sipAmount: 10000,
-  lumpsumAmount: 100000,
   relative: false,
   bucketSize: 3,
-  distMode: 'spline',
-  metricsToShow: ['returns'],
+  // Both start unselected - nothing plots until the user picks, and picking means reading the tooltip.
+  distMode: null,
+  metricsToShow: [],
 };
 
 // Kept separate from `optionsInput` so changing a chart control never re-renders the funds table.
@@ -607,13 +797,9 @@ function RollingReturnsLineChart({ data, seriesMeta, relative }) {
       chart: { height: 500, backgroundColor: c.bg, style: { fontFamily: 'inherit' }, animation: false, zooming: { mouseWheel: { enabled: false } } },
       title: { text: '' },
       credits: { enabled: false },
-      rangeSelector,
+      rangeSelector: rangeSelectorHC(c),
       scrollbar: { enabled: false },
-      navigator: {
-        enabled: true, height: 28, outlineColor: c.border,
-        maskFill: 'rgba(120,120,180,0.12)',
-        series: { lineWidth: 1 },
-      },
+      navigator: navigatorHC(c),
       xAxis: {
         type: 'datetime',
         dateTimeLabelFormats: { month: '%b %Y', year: '%Y' },
@@ -622,7 +808,8 @@ function RollingReturnsLineChart({ data, seriesMeta, relative }) {
         gridLineWidth: 1, gridLineDashStyle: 'Dash', gridLineColor: c.gridLine,
       },
       yAxis: {
-        labels: { formatter() { return `${this.value.toFixed(0)}%`; }, style: { fontSize: '11px', color: c.text } },
+        // align left = outside the plot; Highstock's default draws the labels over the series
+        labels: { align: 'left', formatter() { return `${this.value.toFixed(0)}%`; }, style: { fontSize: '11px', color: c.text } },
         gridLineColor: c.gridLine, gridLineDashStyle: 'Dash',
         plotLines: [{ value: 0, color: c.gray400, width: 1.2, dashStyle: 'ShortDot' }],
         title: { text: '' },
@@ -646,7 +833,7 @@ function RollingReturnsLineChart({ data, seriesMeta, relative }) {
     };
   }, [data, seriesMeta, relative, isDark]);
 
-  if (!data.length || !seriesMeta.length) return <div style={{ padding: 24, color: 'var(--gray-500)' }}>No data — mark a few funds as favourite or adjust dates</div>;
+  if (!data.length || !seriesMeta.length) return <div style={{ padding: 24, color: 'var(--gray-500)' }}>No data — save funds (♡ / ✓) or adjust dates</div>;
   return <Chart highcharts={HighStock} chartConstructor="stockChart" options={options} />;
 }
 
@@ -879,13 +1066,9 @@ function NavChart({ title, funds, benchmark, setStartDate, setEndDate }) {
       },
       title: { text: '' },
       credits: { enabled: false },
-      rangeSelector,
+      rangeSelector: rangeSelectorHC(c),
       scrollbar: { enabled: false },
-      navigator: {
-        enabled: true, height: 28, outlineColor: c.border,
-        maskFill: 'rgba(120,120,180,0.12)',
-        series: { lineWidth: 1 },
-      },
+      navigator: navigatorHC(c),
       xAxis: {
         type: 'datetime',
         dateTimeLabelFormats: { month: '%b %Y', year: '%Y' },
@@ -907,6 +1090,7 @@ function NavChart({ title, funds, benchmark, setStartDate, setEndDate }) {
       },
       yAxis: {
         labels: {
+          align: 'left', // outside the plot; Highstock's default draws them over the series
           formatter() { return relative ? `${this.value.toFixed(0)}%` : formatNumber(this.value, 0); },
           style: { fontSize: '11px', color: c.text },
         },
@@ -949,7 +1133,7 @@ function NavChart({ title, funds, benchmark, setStartDate, setEndDate }) {
     };
   }, [isDark, relative, navSeries, setStartDate, setEndDate]);
 
-  if (!funds.length) return <div style={{ padding: 24, color: 'var(--gray-500)' }}>No data — mark a few funds as favourite</div>;
+  if (!funds.length) return <div style={{ padding: 24, color: 'var(--gray-500)' }}>No data — save funds (♡ / ✓) in the table</div>;
   return (<div style={{ marginTop: 0 }}>
     <div style={{ display: 'flex', alignItems: 'center', gap: 15 }}>
       <strong>{title}</strong>
@@ -1028,13 +1212,9 @@ function PerformanceChart({ title, subtitle, type, funds, benchmark, amount, sta
       chart: { height: 500, backgroundColor: c.bg, style: { fontFamily: 'inherit' }, animation: false, zooming: { mouseWheel: { enabled: false } } },
       title: { text: '' },
       credits: { enabled: false },
-      rangeSelector,
+      rangeSelector: rangeSelectorHC(c),
       scrollbar: { enabled: false },
-      navigator: {
-        enabled: true, height: 28, outlineColor: c.border,
-        maskFill: 'rgba(120,120,180,0.12)',
-        series: { lineWidth: 1 },
-      },
+      navigator: navigatorHC(c),
       xAxis: {
         type: 'datetime',
         dateTimeLabelFormats: { month: '%b %Y', year: '%Y' },
@@ -1044,14 +1224,16 @@ function PerformanceChart({ title, subtitle, type, funds, benchmark, amount, sta
       },
       yAxis: [
         {
-          labels: { formatter() { return formatNumber(this.value, 0); }, style: { fontSize: '11px', color: c.text } },
+          // amounts on the left, outside the plot (Highstock defaults draw labels over the series)
+          opposite: false,
+          labels: { align: 'right', x: -4, formatter() { return formatNumber(this.value, 0); }, style: { fontSize: '11px', color: c.text } },
           gridLineColor: c.gridLine, gridLineDashStyle: 'Dash',
           plotLines: [{ value: 0, color: c.gray400, width: 1.2, dashStyle: 'ShortDot' }],
           title: { text: '' },
         },
         {
           opposite: true,
-          labels: { formatter() { return `${this.value.toFixed(0)}%`; }, style: { fontSize: '11px', color: c.text } },
+          labels: { align: 'left', formatter() { return `${this.value.toFixed(0)}%`; }, style: { fontSize: '11px', color: c.text } },
           gridLineWidth: 0,
           title: { text: '' },
         },
@@ -1079,7 +1261,7 @@ function PerformanceChart({ title, subtitle, type, funds, benchmark, amount, sta
     };
   }, [fundTimelines, metricsToShow, type, isDark]);
 
-  if (!funds.length) return <div style={{ padding: 24, color: 'var(--gray-500)' }}>No data — mark a few funds as favourite or adjust dates</div>;
+  if (!funds.length) return <div style={{ padding: 24, color: 'var(--gray-500)' }}>No data — save funds (♡ / ✓) or adjust dates</div>;
   return (<div style={{ marginTop: 0 }}>
     <div style={{ display: 'flex', alignItems: 'center', gap: 15 }}>
       {/* <strong>{title}</strong> */}
@@ -1092,14 +1274,20 @@ function PerformanceChart({ title, subtitle, type, funds, benchmark, amount, sta
 
 // Owns every chart control, so tweaking one never re-renders the funds table above it.
 // The rolling entries are calculated once here and shared by the line, distribution and box plot charts.
-function ChartsSection({ funds, benchmark }) {
+function ChartsSection({ funds, benchmark, optionsInput }) {
   const [opts, setOpt] = useChartOptions();
   const [entriesByKey, setEntriesByKey] = useState({});
   const [calculating, setCalculating] = useState(false);
   // Tracking hidden rather than shown means newly shortlisted funds are charted without extra clicks.
   const [hiddenCodes, setHiddenCodes] = useState([]);
 
-  const [startDate, setStartDate] = useState('');
+  // Amounts and the initial window come from the left rail (Personalise / Analyse) - the charts
+  // deliberately have no inputs of their own for values that already exist there.
+  const rollingSipAmount = Number(optionsInput?.rollingReturnsSipAmount) || 1000;
+  const perfSipAmount = Number(optionsInput?.customSipAmount) || 0;
+  const perfLumpsumAmount = Number(optionsInput?.customLumpsumAmount) || 0;
+
+  const [startDate, setStartDate] = useState(() => optionsInput?.rollingReturnsStartDate || '');
   const [endDate, setEndDate] = useState(dateToStr(new Date()));
 
   const shownFunds = funds.filter(f => !hiddenCodes.includes(f.amfiCode));
@@ -1135,7 +1323,7 @@ function ChartsSection({ funds, benchmark }) {
           startDate,
           endDate,
           years: opts.windowYears,
-          sipAmount: opts.sipAmount,
+          sipAmount: rollingSipAmount,
         };
         const pairs = await Promise.all(codes.map(async code => [code, generateRollingReturnEntries({ ...params, navsMap: await getFundNav(code) })]));
         if (benchmark) pairs.push(['benchmark', generateRollingReturnEntries({ ...params, navsMap: await getIndexNav(benchmark) })]);
@@ -1147,7 +1335,7 @@ function ChartsSection({ funds, benchmark }) {
     })();
 
     return () => { cancelled = true; };
-  }, [fundsKey, benchmark, opts.type, opts.windowYears, opts.rollingStartDate, opts.sipAmount, startDate, endDate]);
+  }, [fundsKey, benchmark, opts.type, opts.windowYears, opts.rollingStartDate, rollingSipAmount, startDate, endDate]);
 
   const lineData = useMemo(() => buildRollingReturnsChartData({ entriesByKey, seriesMeta }), [entriesByKey, seriesMeta]);
 
@@ -1155,10 +1343,23 @@ function ChartsSection({ funds, benchmark }) {
   const typeLabel = isSip ? 'SIP' : 'Lumpsum';
   const today = dateToStr(new Date());
 
+  // The classic dead end: zoom the NAV chart (which writes Start/End back) to a span shorter
+  // than the rolling window and every rolling chart goes blank. Name the cause instead.
+  const spanYears = startDate && endDate
+    ? (new Date(endDate) - new Date(startDate)) / (365.25 * 24 * 3600 * 1000)
+    : Infinity;
+  const spanTooNarrow = shownFunds.length > 0 && spanYears < opts.windowYears;
+  const spanMsg = (
+    <div style={{ padding: 24, color: 'var(--gray-500)' }}>
+      The Start–End span ({Math.max(0, spanYears).toFixed(1)}y) is shorter than the {opts.windowYears}Y window — every point here is a full {opts.windowYears}-year hold, so no window fits.
+      Widen the dates (Start/End above, or drag the NAV timeline) or pick a smaller window.
+    </div>
+  );
+
   return (<>
     <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', margin: '10px 0' }}>
       <strong>Funds</strong>
-      {funds.length === 0 && <span style={{ color: 'var(--gray-500)' }}>Shortlist a few funds ({icons.shortlist}) to chart them</span>}
+      {funds.length === 0 && <span style={{ color: 'var(--gray-500)' }}>Save funds to chart them — ♡ or ✓ in the table</span>}
       {funds.length > 0 && <>
         <button onClick={() => setHiddenCodes([])}>All</button>
         <button onClick={() => setHiddenCodes(funds.map(f => f.amfiCode))}>None</button>
@@ -1193,7 +1394,7 @@ function ChartsSection({ funds, benchmark }) {
       <label>
         <span>Window </span>
         <select value={opts.windowYears} onChange={e => setOpt('windowYears', Number(e.target.value))}>
-          {RR_WINDOWS.map(year => <option key={year} value={year}>{year}Y</option>)}
+          {yearOptionsWith([opts.windowYears]).map(year => <option key={year} value={year}>{year}Y</option>)}
         </select>
       </label>
       <label>
@@ -1203,16 +1404,9 @@ function ChartsSection({ funds, benchmark }) {
       </label>
       <label>
         <span>End</span>
-        <input type="date" value={endDate ? dateToStr(endDate) : ''} onChange={e => { console.log(e.target.value); setEndDate(e.target.value); }} />
+        <input type="date" value={endDate ? dateToStr(endDate) : ''} onChange={e => setEndDate(e.target.value)} />
       </label>
-      <label>
-        <span>SIP amount</span>
-        <input type="number" style={{ width: 90 }} value={opts.sipAmount} onChange={e => setOpt('sipAmount', Number(e.target.value) || 0)} />
-      </label>
-      <label>
-        <span>Lumpsum amount</span>
-        <input type="number" style={{ width: 90 }} value={opts.lumpsumAmount} onChange={e => setOpt('lumpsumAmount', Number(e.target.value) || 0)} />
-      </label>
+      {isSip && <span style={{ color: 'var(--gray-500)' }} title="From Analyse → Rolling returns → SIP amount">SIP {formatNumber(rollingSipAmount, 0)}/m</span>}
       <label>
         <input type="checkbox" checked={opts.relative} onChange={e => setOpt('relative', e.target.checked)} />
         <span>Relative to benchmark</span>
@@ -1221,12 +1415,12 @@ function ChartsSection({ funds, benchmark }) {
     </div>
 
     <details open>
-      <summary><strong>Rolling Returns ({typeLabel} {opts.windowYears}Y){opts.relative ? ' — relative to benchmark' : ''}</strong></summary>
-      <RollingReturnsLineChart data={lineData} seriesMeta={seriesMeta} relative={opts.relative} />
+      <summary><strong className="tip" title={DEFS.rolling}>Rolling Returns ({typeLabel} {opts.windowYears}Y){opts.relative ? ' — relative to benchmark' : ''}</strong></summary>
+      {spanTooNarrow ? spanMsg : <RollingReturnsLineChart data={lineData} seriesMeta={seriesMeta} relative={opts.relative} />}
     </details>
 
     <details style={{ marginTop: 12 }} open>
-      <summary><strong>Distribution & Box Plot</strong></summary>
+      <summary><strong className="tip" title={CHART_DEFS.distribution}>Distribution & Box Plot</strong></summary>
       <div>
         <label>
           <span>Bucket size </span>
@@ -1234,32 +1428,32 @@ function ChartsSection({ funds, benchmark }) {
         </label>
         <label>
           <span>Distribution </span>
-          {/* <select value={opts.distMode} onChange={e => setOpt('distMode', e.target.value)}>
-            {DIST_MODES.map(mode => <option key={mode.id} value={mode.id}>{mode.label}</option>)}
-          </select> */}
           <CheckboxGroup
-            options={DIST_MODES.map(mode => ({ value: mode.id, label: mode.label }))}
+            options={DIST_MODES.map(mode => ({ value: mode.id, label: mode.label, title: mode.tip }))}
             values={[opts.distMode]}
             onlyOne={true}
-            onChange={selected => {setOpt('distMode', selected[0]);}} />
+            showClear={false}
+            onChange={selected => {setOpt('distMode', selected[0] ?? null);}} />
         </label>
       </div>
       {/* minWidth:0 lets the flex children shrink below their content width, otherwise the charts overflow. */}
       <div style={{ display: 'flex', gap: 15, alignItems: 'flex-start', marginTop: 12 }}>
         <div style={{ flex: 3, minWidth: 0 }}>
           <strong>Distribution ({typeLabel} {opts.windowYears}Y)</strong>
-          <RollingReturnsDistributionChart
-            entriesByKey={entriesByKey}
-            seriesMeta={seriesMeta}
-            bucketSize={opts.bucketSize}
-            distMode={opts.distMode} />
+          {spanTooNarrow ? spanMsg : opts.distMode
+            ? <RollingReturnsDistributionChart
+              entriesByKey={entriesByKey}
+              seriesMeta={seriesMeta}
+              bucketSize={opts.bucketSize}
+              distMode={opts.distMode} />
+            : <div style={{ padding: 24, color: 'var(--gray-500)' }}>Pick a distribution style above — hover each for how to read it</div>}
         </div>
         <div style={{ flex: 2, minWidth: 0 }}>
-          <strong>Box Plot</strong> <span style={{ color: 'var(--gray-500)' }}>min / p25 / median / p75 / max</span>
-          <RollingReturnsBoxPlot
+          <strong className="tip" title={CHART_DEFS.boxplot}>Box Plot</strong> <span style={{ color: 'var(--gray-500)' }}>min / p25 / median / p75 / max</span>
+          {spanTooNarrow ? spanMsg : <RollingReturnsBoxPlot
             entriesByKey={entriesByKey}
             seriesMeta={seriesMeta}
-            windowYears={opts.windowYears} />
+            windowYears={opts.windowYears} />}
         </div>
       </div>
     </details>
@@ -1272,17 +1466,18 @@ function ChartsSection({ funds, benchmark }) {
           options={PERFORMANCE_METRICS.map(metric => ({ value: metric.key, label: metric.label }))}
           values={opts.metricsToShow}
           onChange={selected => setOpt('metricsToShow', selected)} />
+        {!opts.metricsToShow?.length && <span style={{ color: 'var(--gray-500)' }}>Pick a series to plot</span>}
       </div>
 
-      <details style={{ marginTop: 12 }} open>
+      {opts.metricsToShow?.length > 0 && <><details style={{ marginTop: 12 }} open>
         <summary><strong>Lumpsum Performance</strong></summary>
         <PerformanceChart
           title="Lumpsum Performance"
-          subtitle={`${formatNumber(Number(opts.lumpsumAmount), 0)} between ${dateToStr(startDate)} and ${dateToStr(endDate)}`}
+          subtitle={`${formatNumber(perfLumpsumAmount, 0)} (Personalise) between ${dateToStr(startDate)} and ${dateToStr(endDate)}`}
           type="lumpsum"
           funds={shownFunds}
           benchmark={benchmark}
-          amount={opts.lumpsumAmount}
+          amount={perfLumpsumAmount}
           // startDate={opts.rollingStartDate}
           // endDate={today}
           startDate={startDate}
@@ -1293,17 +1488,17 @@ function ChartsSection({ funds, benchmark }) {
         <summary><strong>SIP Performance</strong></summary>
         <PerformanceChart
           title="SIP Performance"
-          subtitle={`${formatNumber(Number(opts.sipAmount), 0)}/month from ${dateToStr(startDate)} to ${dateToStr(endDate)}`}
+          subtitle={`${formatNumber(perfSipAmount, 0)}/month (Personalise) from ${dateToStr(startDate)} to ${dateToStr(endDate)}`}
           type="sip"
           funds={shownFunds}
           benchmark={benchmark}
-          amount={opts.sipAmount}
+          amount={perfSipAmount}
           // startDate={opts.rollingStartDate}
           // endDate={today}
           startDate={startDate}
           endDate={endDate}
           metricsToShow={opts.metricsToShow} />
-      </details>
+      </details></>}
     </details>
   </>);
 }
@@ -1311,11 +1506,11 @@ function ChartsSection({ funds, benchmark }) {
 
 
 function filterFund(fund, filters, shortlist, favourites) {
-  if (filters.onlyFavourites) {
-    if (!favourites.has(fund.amfiCode)) return false;
-  }
-  if (filters.onlyShortlist) {
-    if (!shortlist.has(fund.amfiCode)) return false;
+  // Checking both means "on either list" (union), not the overlap.
+  if (filters.onlyFavourites || filters.onlyShortlist) {
+    const saved = (filters.onlyFavourites && favourites.has(fund.amfiCode))
+      || (filters.onlyShortlist && shortlist.has(fund.amfiCode));
+    if (!saved) return false;
   }
 
   if (filters.amfiCategories.length > 0) {
@@ -1373,33 +1568,33 @@ const rollingReturnsStatsOptions = [
   // type: stat.type,
   // color: stat.color,
   // { label: 'Color', value: 'color' },
-  { id: 'avg', label: 'Average', sort: 'desc', type: 'returns_perc', color: 'returns' },
-  { id: 'median', label: 'Median', sort: 'desc', type: 'returns_perc', color: 'returns' },
-  { id: 'min', label: 'Min', sort: 'desc', type: 'returns_perc', color: 'returns' },
-  { id: 'max', label: 'Max', sort: 'desc', type: 'returns_perc', color: 'returns' },
-  { id: 'range', label: 'Range', sort: 'asc' },
-  { id: 'p25', label: 'P25', sort: 'desc', type: 'returns_perc', color: 'returns' },
-  { id: 'p75', label: 'P75', sort: 'desc', type: 'returns_perc', color: 'returns' },
-  { id: 'iqr', label: 'IQR', sort: 'asc' },
-  { id: 'std', label: 'Std Dev', sort: 'asc' },
+  { id: 'avg', label: 'Average', tip: DEFS.rrAvg, sort: 'desc', type: 'returns_perc', color: 'returns' },
+  { id: 'median', label: 'Median', tip: DEFS.rrMedian, sort: 'desc', type: 'returns_perc', color: 'returns' },
+  { id: 'min', label: 'Min', tip: DEFS.rrMin, sort: 'desc', type: 'returns_perc', color: 'returns' },
+  { id: 'max', label: 'Max', tip: DEFS.rrMax, sort: 'desc', type: 'returns_perc', color: 'returns' },
+  { id: 'range', label: 'Range', tip: DEFS.rrRange, sort: 'asc' },
+  { id: 'p25', label: 'P25', tip: DEFS.rrP25, sort: 'desc', type: 'returns_perc', color: 'returns' },
+  { id: 'p75', label: 'P75', tip: DEFS.rrP75, sort: 'desc', type: 'returns_perc', color: 'returns' },
+  { id: 'iqr', label: 'IQR', tip: DEFS.rrIqr, sort: 'asc' },
+  { id: 'std', label: 'Std Dev', tip: DEFS.rrStd, sort: 'asc' },
   // { id: 'dist', label: 'Distrib' },
-  { id: 'negativeRate', label: '-ve Ret %', sort: 'asc' },
-  { id: 'bmOutperfRate', label: 'Bench Outperf %', sort: 'desc' },
-  { id: 'count', label: 'Count' },
+  { id: 'negativeRate', label: '-ve Ret %', tip: DEFS.rrNegRate, sort: 'asc' },
+  { id: 'bmOutperfRate', label: 'Bench Outperf %', tip: DEFS.rrOutperf, sort: 'desc' },
+  { id: 'count', label: 'Count', tip: DEFS.rrCount },
 ];
 const ratioStatsOptions = [
-  { id: 'capture_ratio', label: 'Capture Ratio' },
+  { id: 'capture_ratio', label: 'Capture Ratio', tip: DEFS.capture },
   // { id: 'capture_ratio_up', label: 'Up Cap Ratio' },
   // { id: 'capture_ratio_down', label: 'Down Cap Ratio' },
-  { id: 'std', label: 'Standard Deviation' },
-  { id: 'beta', label: 'Beta' },
-  { id: 'rsquared', label: 'R-Squared' },
-  { id: 'alpha', label: 'Alpha' },
-  { id: 'sharpe', label: 'Sharpe Ratio' },
-  { id: 'sortino', label: 'Sortino Ratio' },
+  { id: 'std', label: 'Standard Deviation', tip: DEFS.std },
+  { id: 'beta', label: 'Beta', tip: DEFS.beta },
+  { id: 'rsquared', label: 'R-Squared', tip: DEFS.rsquared },
+  { id: 'alpha', label: 'Alpha', tip: DEFS.alpha },
+  { id: 'sharpe', label: 'Sharpe Ratio', tip: DEFS.sharpe },
+  { id: 'sortino', label: 'Sortino Ratio', tip: DEFS.sortino },
   // { id: 'treynor', label: 'Treynor Ratio' },
   // { id: 'info_ratio', label: 'Information Ratio' },
-  { id: 'max_dd_perc', label: 'Max Drawdown %' },
+  { id: 'max_dd_perc', label: 'Max Drawdown %', tip: DEFS.maxdd },
 ];
 
 // return <RRStats stats={row.stats} type="sip" statsToShow={optionsInput.rollingReturnsStatsToShow} cellStyle={cellStyle} />;
@@ -1699,12 +1894,15 @@ function Screener() {
     localStorage.setItem(STORAGE_KEY_FILTERS, '');
     localStorage.setItem(STORAGE_KEY_OPTIONS_INPUTS, '');
     localStorage.setItem(STORAGE_KEY_OPTIONS_CHARTS, '');
+    localStorage.removeItem(STORAGE_KEY_BENCHMARK);
   };
 
   const [allFunds, setAllFunds] = useState([]);
   const [fundStats, setFundStats] = useState([]);
   const [benchmarkStats, setBenchmarkStats] = useState({});
   const [averageStats, setAverageStats] = useState({});
+  // The pinned aggregate row can show the mean or the median of each column.
+  const [avgMode, setAvgMode] = useState('avg');
 
   // const [filters, setFilters] = useState({
   //   categories: ['Equity Scheme - Large & Mid Cap Fund'],
@@ -1750,11 +1948,13 @@ function Screener() {
     }
 
     return {
+      // Only amounts and dates come preselected - windows, stats and ratios start empty
+      // so the first visit walks through them (tooltips carry the definitions).
       rollingReturnsStartDate: '2015-01-01',
       rollingReturnsSipAmount: 1000,
-      rollingReturnsYearsLumpsum: [1, 3, 5, 7, 10],
-      rollingReturnsYearsSip: [3, 5, 7, 10],
-      ratiosYears: [3],
+      rollingReturnsYearsLumpsum: [],
+      rollingReturnsYearsSip: [],
+      ratiosYears: [],
 
       customLumpsumAmount: 1000,
       customLumpsumBuyDate: '2015-01-01',
@@ -1766,47 +1966,32 @@ function Screener() {
 
       heatMap: true,
 
+      // All column groups on by default - the Visualise section is for hiding, not discovering.
       statsGroupsToShow: [
-        // 'trailing_short',
-        // 'annual',
-        // 'trailing_long',
-        // 'custom',
+        'trailing_short',
+        'trailing_long',
+        'annual',
+        'custom',
         'rolling_lumpsum',
         'rolling_sip',
-        'capture',
         'ratios',
       ],
 
-      rollingReturnsStatsToShow: [
-        // 'count',
-        // 'avg',
-        'median',
-        // 'min',
-        // 'max',
-        // 'p25',
-        // 'p75',
-        // 'iqr',
-        // 'std',
-        // 'dist',
-      ],
-      ratioStatsToShow: [
-        'capture_ratio',
-        // 'capture_ratio_up',
-        // 'capture_ratio_down',
-        'std',
-        'beta',
-        // 'rsquared',
-        'alpha',
-        'sharpe',
-        'sortino',
-        'max_drawdown',
-      ],
+      rollingReturnsStatsToShow: [],
+      ratioStatsToShow: [],
     };
   });
-  const [benchmark, setBenchmark] = useState('NIFTY_LARGEMIDCAP_250');
+  // Broad default; the picker sits at the top of Analyse. Persisted - '' (explicitly cleared) too.
+  const [benchmark, setBenchmark] = useState(() => {
+    try { return localStorage.getItem(STORAGE_KEY_BENCHMARK) ?? 'NIFTY_LARGEMIDCAP_250'; }
+    catch { return 'NIFTY_LARGEMIDCAP_250'; }
+  });
 
   const [shortlist, setShortlist] = useState(() => {
-    try { return new Set(JSON.parse(localStorage.getItem(STORAGE_KEY_SHORTLIST) || '[]')); }
+    try {
+      return new Set(JSON.parse(localStorage.getItem(STORAGE_KEY_SHORTLIST)
+        ?? localStorage.getItem(STORAGE_KEY_SHORTLIST_LEGACY) ?? '[]'));
+    }
     catch { return new Set(); }
   });
   const [favourites, setFavourites] = useState(() => {
@@ -1817,6 +2002,58 @@ function Screener() {
 
   const [calculating, setCalculating] = useState(false);
   const [message, setMessage] = useState(null);
+  const [progress, setProgress] = useState(null); // { done, total } while calculating
+
+  const [rightTab, setRightTab] = useState('tables');
+  // Snapshot of the calc-relevant inputs at the last completed calculation - drives Calculate's enabled state.
+  const [calculatedSignature, setCalculatedSignature] = useState(null);
+
+  const [collapsedCats, setCollapsedCats] = useState(() => new Set());
+  function toggleCat(cat) {
+    setCollapsedCats(prev => {
+      const next = new Set(prev);
+      next.has(cat) ? next.delete(cat) : next.add(cat);
+      return next;
+    });
+  }
+
+  const railRef = useRef(null);
+  const [railWidth] = useState(() => {
+    try { return localStorage.getItem(STORAGE_KEY_RAIL_WIDTH) || undefined; } catch { return undefined; }
+  });
+
+  // Sticky offsets for the two header rows and the pinned benchmark/average rows.
+  const tableRef = useRef(null);
+  useEffect(() => {
+    const table = tableRef.current;
+    if (!table) return;
+    const measure = () => {
+      const headRows = table.querySelectorAll('thead tr');
+      const h1 = headRows[0]?.offsetHeight ?? 0;
+      const theadH = h1 + (headRows[1]?.offsetHeight ?? 0);
+      const bmH = table.querySelector('.scr-pin-bm')?.offsetHeight ?? 0;
+      table.style.setProperty('--h1', `${h1}px`);
+      table.style.setProperty('--h2', `${theadH}px`);
+      table.style.setProperty('--h3', `${theadH + bmH}px`);
+      // name-column width: sticky group labels park just right of it
+      const w1 = headRows[1]?.querySelector('th')?.offsetWidth ?? 300;
+      table.style.setProperty('--w1', `${w1}px`);
+    };
+    measure();
+    window.addEventListener('resize', measure);
+    return () => window.removeEventListener('resize', measure);
+  });
+
+  // Fill the viewport below the nav so the two rails scroll independently.
+  const shellRef = useRef(null);
+  useEffect(() => {
+    const el = shellRef.current;
+    if (!el) return;
+    const setHeight = () => { el.style.height = `${window.innerHeight - el.getBoundingClientRect().top - 12}px`; };
+    setHeight();
+    window.addEventListener('resize', setHeight);
+    return () => window.removeEventListener('resize', setHeight);
+  }, []);
 
 
 
@@ -1861,6 +2098,9 @@ function Screener() {
   useEffect(() => {
     localStorage.setItem(STORAGE_KEY_OPTIONS_INPUTS, JSON.stringify(optionsInput));
   }, [optionsInput]);
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEY_BENCHMARK, benchmark);
+  }, [benchmark]);
 
   function toggleShortlist(amfiCode) {
     setShortlist(prev => {
@@ -1886,7 +2126,7 @@ function Screener() {
       return { by: null, dir: 'desc' };
     });
   }
-  const sortArrow = (colId) => (sort.by === colId ? (sort.dir === 'desc' ? ' ▼' : ' ▲') : '');
+  const sortArrow = (colId) => (sort.by === colId ? (sort.dir === 'desc' ? ' ▾' : ' ▴') : '');
   const sortableTh = { cursor: 'pointer', _userSelect: 'none', padding: '10px'};
 
 
@@ -1895,7 +2135,7 @@ function Screener() {
     // height: '100%',
     // width: '100%',
     // boxSizing: 'border-box',
-    color: '#222',
+    // Text color comes from the row: dark ink only when a heat-map background is painted behind it.
     padding: 10,
     // fontWeight: 500,
   };
@@ -2277,11 +2517,22 @@ function Screener() {
     : filteredFunds;
   // sortedFunds = [{ info: { name: benchmark }, stats: benchmarkStats }, ...sortedFunds];
 
+  // Funds grouped by category for the table; groups collapse via collapsedCats.
+  const fundGroupsMap = new Map();
+  sortedFunds.forEach(fund => {
+    const cat = fund.info.category ?? 'Uncategorised';
+    if (!fundGroupsMap.has(cat)) fundGroupsMap.set(cat, []);
+    fundGroupsMap.get(cat).push(fund);
+  });
+  const fundGroups = [...fundGroupsMap.entries()];
+
+  // Charts always plot saved funds. The "show only saved" checkboxes double as the source
+  // picker: either checked narrows charts to that list, neither checked means both lists.
+  const anySavedFilter = filters.onlyShortlist || filters.onlyFavourites;
+  const plotFavourites = anySavedFilter ? filters.onlyFavourites : true;
+  const plotShortlist = anySavedFilter ? filters.onlyShortlist : true;
   const graphFunds = sortedFunds
-    .filter(f => {
-      return favourites.has(f.info.amfiCode);
-      // return shortlist.has(f.info.amfiCode);
-    })
+    .filter(f => (plotFavourites && favourites.has(f.info.amfiCode)) || (plotShortlist && shortlist.has(f.info.amfiCode)))
     .map(f => ({ amfiCode: f.info.amfiCode, name: f.info.name, stats: f.stats }));
 
   // let categories = [...new Set(allFunds.map(processFund).map(f => f.category))];
@@ -2299,10 +2550,111 @@ function Screener() {
   }
   const amfiCategories = sortCategories([...new Set(allFunds.map(f => f.amfiCategory))]);
   const customCategories = sortCategories([...new Set(allFunds.map(f => f.customCategory))]);
+  // The scheme prefix ("Equity Scheme - ", "Equity : ") ate most of the option width and left the
+  // labels clipped - render it once as an <optgroup> instead. Option values stay the full name.
+  const groupCatOptions = (cats, sep) => {
+    const groups = new Map();
+    cats.forEach(cat => {
+      const idx = cat.indexOf(sep);
+      const head = idx === -1 ? 'Other' : cat.slice(0, idx);
+      const tail = idx === -1 ? cat : cat.slice(idx + sep.length);
+      if (!groups.has(head)) groups.set(head, []);
+      groups.get(head).push({ cat, label: tail });
+    });
+    return [...groups.entries()];
+  };
   // console.log({amfiCategories});
   // console.log({customCategories});
 
 
+
+  // Only these inputs feed the calculation. Narrowing filters, column pickers and heat map are
+  // display-only, so they never re-enable Calculate.
+  const CALC_KEYS = [
+    'rollingReturnsStartDate', 'rollingReturnsSipAmount', 'rollingReturnsYearsLumpsum', 'rollingReturnsYearsSip',
+    'ratiosYears',
+    'customLumpsumAmount', 'customLumpsumBuyDate', 'customLumpsumSellDate',
+    'customSipAmount', 'customSipStartDate', 'customSipEndDate',
+  ];
+  const calcSignature = JSON.stringify({ benchmark, ...Object.fromEntries(CALC_KEYS.map(key => [key, optionsInput[key]])) });
+  // Widening the narrowing filters can pull in funds that were never calculated - those need a run too.
+  const missingStats = filteredFunds.filter(f => !Object.keys(f.stats).length).length;
+  const needsCalc = calculatedSignature === null || calcSignature !== calculatedSignature || missingStats > 0;
+  const calcTitle = calculating ? 'Calculating…'
+    : !benchmark ? 'Pick a benchmark first (Analyse section) — alpha, beta, capture and outperformance are all measured against it'
+      : !needsCalc ? 'Everything in view is calculated. Narrowing down only filters the list — it never needs recalculating.'
+        : calculatedSignature !== null && calcSignature === calculatedSignature ? `${missingStats} fund${missingStats === 1 ? ' has' : 's have'} no stats yet (they entered the list after the last calculation)`
+          : 'A Personalise / Analyse setting changed — results need recalculating';
+
+  const hasCalculated = calculatedSignature !== null;
+  // Before the first Calculate every stat cell would be blank - show just the fund list.
+  const shownColumns = hasCalculated ? visibleColumns : [];
+
+  // Where the cohort average sits (0..1, direction-adjusted) per column - the heat map's pivot.
+  const heatCenter = {};
+  if (optionsInput.heatMap && hasCalculated) {
+    shownColumns.forEach(col => {
+      if (!col.sort) return;
+      const avg = averageStats[col.id];
+      if (!Number.isFinite(avg)) return;
+      let low = Infinity;
+      let high = -Infinity;
+      filteredFunds.forEach(f => {
+        const value = f.stats[col.id];
+        if (Number.isFinite(value)) {
+          if (value < low) low = value;
+          if (value > high) high = value;
+        }
+      });
+      if (!(high > low)) return;
+      const rel = (avg - low) / (high - low);
+      heatCenter[col.id] = col.sort === 'asc' ? 1 - rel : rel;
+    });
+  }
+
+  // Median for the pinned aggregate row. Display-side, over the funds currently in view
+  // (the mean row is a calc-time snapshot of the calculated cohort - close, not identical).
+  const medianStats = {};
+  if (hasCalculated && avgMode === 'median') {
+    const byKey = {};
+    filteredFunds.forEach(f => {
+      Object.entries(f.stats).forEach(([key, value]) => {
+        if (Number.isFinite(value)) (byKey[key] = byKey[key] ?? []).push(value);
+      });
+    });
+    Object.entries(byKey).forEach(([key, values]) => {
+      values.sort((a, b) => a - b);
+      const mid = Math.floor(values.length / 2);
+      medianStats[key] = values.length % 2 ? values[mid] : (values[mid - 1] + values[mid]) / 2;
+    });
+  }
+
+  // One-line recaps shown on collapsed sections.
+  const catShort = cat => (cat ?? '').split(' - ').pop();
+  const listShort = arr => arr?.length ? `${catShort(arr[0])}${arr.length > 1 ? ` +${arr.length - 1}` : ''}` : null;
+  const PLAN_LABELS = { direct: 'Direct', regular: 'Regular', 'exclude-regular': 'No regular', 'exclude-direct': 'No direct' };
+  const OPTION_LABELS = { growth: 'Growth', dividend: 'Dividend', 'exclude-dividend': 'No dividend', 'exclude-growth': 'No growth' };
+  const narrowSummary = [
+    listShort(filters.amfiCategories) ?? listShort(filters.customCategories) ?? 'All categories',
+    PLAN_LABELS[filters.directRegular],
+    OPTION_LABELS[filters.growthDividend],
+    filters.startDate && `≤ ${filters.startDate.slice(0, 4)}`,
+    filters.name && `“${filters.name}”`,
+    filters.onlyShortlist && 'Only shortlist',
+    filters.onlyFavourites && 'Only favourites',
+  ].filter(Boolean).join(' · ');
+  const personaliseSummary = `SIP ${formatNumber(optionsInput.customSipAmount, 0)}/m · Lumpsum ${formatNumber(optionsInput.customLumpsumAmount, 0)}`;
+  const analyseSummary = [
+    benchmark || 'No benchmark yet',
+    optionsInput.rollingReturnsYearsLumpsum?.length ? `RR ${optionsInput.rollingReturnsYearsLumpsum.join('/')}Y` : null,
+    optionsInput.rollingReturnsYearsSip?.length ? `SIP RR ${optionsInput.rollingReturnsYearsSip.join('/')}Y` : null,
+    optionsInput.ratiosYears?.length ? `Ratios ${optionsInput.ratiosYears.join('/')}Y` : null,
+  ].filter(Boolean).join(' · ');
+  const visualiseSummary = [
+    rightTab === 'tables' ? 'Table' : 'Charts',
+    (filters.onlyShortlist || filters.onlyFavourites) && 'saved only',
+    optionsInput.heatMap && hasCalculated && 'heat map',
+  ].filter(Boolean).join(' · ');
 
   const options = {
     statsGroupsToShow: optionsInput.statsGroupsToShow,
@@ -2326,7 +2678,21 @@ function Screener() {
     customSipStartDate: optionsInput.customSipStartDate,
     customSipEndDate: optionsInput.customSipEndDate,
   };
+  // Wrapper so a failed run can't leave the button stuck on "Calculating".
   async function calculateAll() {
+    try {
+      await runCalculation();
+      setCalculatedSignature(calcSignature);
+    } catch (err) {
+      console.error(err);
+      setMessage(`Calculation failed: ${err?.message ?? err}`);
+    } finally {
+      setCalculating(false);
+      setProgress(null);
+    }
+  }
+
+  async function runCalculation() {
     setCalculating(true);
     const startTime = new Date();
 
@@ -2371,7 +2737,10 @@ function Screener() {
 
     let count = 1;
     const fundStatsData = await Promise.all(filteredFunds.map(async (fund, i) => {
-      await new Promise(resolve => setTimeout(resolve, count * 10)); // wait to allow UI to update
+      // Stagger by the map index, not `count`: all of these callbacks start synchronously while
+      // count is still 1, so staggering on it made every fund compute in the same tick - one long
+      // main-thread block ("Page unresponsive") instead of the intended one-fund-per-task pacing.
+      await new Promise(resolve => setTimeout(resolve, i * 10)); // wait to allow UI to update
 
       const navsMap = await getFundNav(fund.info.amfiCode);
       const navsSorted = toNavsSorted(navsMap);
@@ -2392,8 +2761,9 @@ function Screener() {
 
         options,
       });
-      console.log(`${count}/${filteredFunds.length} STATS [${fund.info.name}]`, (new Date() - tFundStats), 'ms');
+      // console.log(`${count}/${filteredFunds.length} STATS [${fund.info.name}]`, (new Date() - tFundStats), 'ms');
       setMessage(`Calculated stats for ${count}/${filteredFunds.length} [${fund.info.name}]`);
+      setProgress({ done: count, total: filteredFunds.length });
 
       count++;
 
@@ -2521,240 +2891,350 @@ function Screener() {
     const duration = new Date() - startTime;
     console.log('Time taken:', duration);
     setMessage(`Calculated in ${duration/1000} seconds`);
-    setCalculating(false);
   }
 
 
 
-  const ALL_RR_WINDOWS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15];
+  return (
+    <div className="screener" ref={shellRef}>
 
+      {/* ---------- LEFT RAIL ---------- */}
+      <aside className="scr-left" ref={railRef} style={railWidth ? { width: railWidth } : undefined}>
+        <div className="scr-logo">FUNDAMENTALS</div>
 
-  return (<>
-    <details open>
-      <summary>FILTERS</summary>
-      <FilterControls filters={filters} setFilters={setFilters} amfiCategories={amfiCategories} customCategories={customCategories} allFunds={allFunds} />
-    </details>
+        <div className="scr-left-scroll">
 
-    <div className="options" style={{}}>
-      <details open>
-        <summary>OPTIONS</summary>
-        <div>
-          <label>
-            <span style={{display: 'inline-block', width: 150}}>Benchmark</span>
-            <select onChange={e => setBenchmark(e.target.value)} value={benchmark}>
-              <option value="">Benchmark</option>
-              {BENCHMARKS.map((b, i) => {
-                return <option key={i} value={b}>{b}</option>;
-              })}
-            </select>
-          </label>
+          <Section title="Narrow down" summary={narrowSummary} hint="Filters the fund list. Narrowing never needs recalculating.">
+            <fieldset className="scr-fieldset">
+              <details className="scr-mini">
+                <summary>AMFI categories</summary>
+                {/* "All" has value "" - keep it out of the filter list or nothing matches.
+                    AMFI and Custom are two categorisations of the same universe: they AND together,
+                    so picking in one clears the other to avoid an accidental empty intersection. */}
+                <select multiple size={8} value={filters.amfiCategories} onChange={e => setFilters((prev) => ({...prev, amfiCategories: Array.from(e.target.selectedOptions, option => option.value).filter(Boolean), customCategories: []}))} style={{ appearance: 'base-select' }}>
+                  <option value="">All</option>
+                  {groupCatOptions(amfiCategories, ' - ').map(([head, items]) => (
+                    <optgroup key={head} label={head}>
+                      {items.map(({ cat, label }) => {
+                        const catFunds = allFunds.filter(f => f.amfiCategory === cat);
+                        return <option key={cat} value={cat} title={cat}>{label} ({catFunds.length})</option>;
+                      })}
+                    </optgroup>
+                  ))}
+                </select>
+              </details>
+              <details className="scr-mini" open>
+                <summary>Custom categories</summary>
+                <select multiple size={8} value={filters.customCategories} onChange={e => setFilters((prev) => ({...prev, customCategories: Array.from(e.target.selectedOptions, option => option.value).filter(Boolean), amfiCategories: []}))} style={{ appearance: 'base-select' }}>
+                  <option value="">All</option>
+                  {groupCatOptions(customCategories, ' : ').map(([head, items]) => (
+                    <optgroup key={head} label={head}>
+                      {items.map(({ cat, label }) => {
+                        const catFunds = allFunds.filter(f => f.customCategory === cat);
+                        return <option key={cat} value={cat} title={cat}>{label} ({catFunds.length})</option>;
+                      })}
+                    </optgroup>
+                  ))}
+                </select>
+              </details>
+
+              <Field label="Plan" tip={'Parsed from the scheme name — 4,290 of ~14,600 funds name neither plan.\n"Direct"/"Regular" keep only funds that say so; "No regular" also keeps the unlabelled ones (hence five options, not two).'}>
+                <RadioChips name="scr-plan" value={filters.directRegular}
+                  onChange={value => setFilters((prev) => ({...prev, directRegular: value}))}
+                  options={[
+                    { value: '', label: 'All' },
+                    { value: 'direct', label: 'Direct' },
+                    { value: 'regular', label: 'Regular' },
+                    { value: 'exclude-regular', label: 'No regular' },
+                    { value: 'exclude-direct', label: 'No direct' },
+                  ]} />
+              </Field>
+
+              <Field label="Option" tip={'Parsed from the scheme name — some funds name neither growth nor IDCW/dividend.\n"No dividend" keeps growth + unlabelled funds; "Growth" keeps only funds that say growth.'}>
+                <RadioChips name="scr-payout" value={filters.growthDividend}
+                  onChange={value => setFilters((prev) => ({...prev, growthDividend: value}))}
+                  options={[
+                    { value: '', label: 'All' },
+                    { value: 'growth', label: 'Growth' },
+                    { value: 'dividend', label: 'Dividend' },
+                    { value: 'exclude-dividend', label: 'No dividend' },
+                    { value: 'exclude-growth', label: 'No growth' },
+                  ]} />
+              </Field>
+
+              <Field label="Vintage — older than" tip={DEFS.vintage}>
+                <input type="date" value={filters.startDate} onChange={e => setFilters((prev) => ({...prev, startDate: e.target.value}))} />
+              </Field>
+
+              <Field label="Name">
+                <input type="search" value={filters.name} onChange={e => setFilters((prev) => ({...prev, name: e.target.value}))} />
+              </Field>
+
+              <details className="scr-mini">
+                <summary>Advanced — query expression</summary>
+                <textarea rows={2} value={filters.expression} onChange={e => setFilters((prev) => ({...prev, expression: e.target.value}))} />
+                <div className="scr-hint">JS over fund fields, must end with ;</div>
+              </details>
+            </fieldset>
+          </Section>
+
+          <Section title="Personalise" summary={personaliseSummary} hint="Your own SIP / lumpsum scenario — feeds the Custom columns. Changing these needs a recalculation.">
+            <SubSection title="SIP" tip={DEFS.customSip}
+              summary={`${formatNumber(optionsInput.customSipAmount, 0)}/m · ${optionsInput.customSipStartDate} → ${optionsInput.customSipEndDate}`}>
+              <Field label="Monthly amount">
+                <input type="number" value={optionsInput.customSipAmount ?? ''} onChange={(e) => setOptionsInput(prev => ({ ...prev, customSipAmount: Number(e.target.value) }))} />
+              </Field>
+              <Field label="Start date">
+                <input type="date" value={optionsInput.customSipStartDate ?? ''} onChange={(e) => setOptionsInput(prev => ({ ...prev, customSipStartDate: e.target.value }))} />
+              </Field>
+              <Field label="End date">
+                <input type="date" value={optionsInput.customSipEndDate ?? ''} onChange={(e) => setOptionsInput(prev => ({ ...prev, customSipEndDate: e.target.value }))} />
+              </Field>
+            </SubSection>
+
+            <SubSection title="Lumpsum" tip={DEFS.customLumpsum}
+              summary={`${formatNumber(optionsInput.customLumpsumAmount, 0)} · ${optionsInput.customLumpsumBuyDate} → ${optionsInput.customLumpsumSellDate}`}>
+              <Field label="Amount">
+                <input type="number" value={optionsInput.customLumpsumAmount ?? ''} onChange={(e) => setOptionsInput(prev => ({ ...prev, customLumpsumAmount: Number(e.target.value) }))} />
+              </Field>
+              <Field label="Buy date">
+                <input type="date" value={optionsInput.customLumpsumBuyDate ?? ''} onChange={(e) => setOptionsInput(prev => ({ ...prev, customLumpsumBuyDate: e.target.value }))} />
+              </Field>
+              <Field label="Sell date">
+                <input type="date" value={optionsInput.customLumpsumSellDate ?? ''} onChange={(e) => setOptionsInput(prev => ({ ...prev, customLumpsumSellDate: e.target.value }))} />
+              </Field>
+            </SubSection>
+          </Section>
+
+          <Section id="scr-analyse" title="Analyse" summary={analyseSummary} hint="Benchmark, rolling-return and ratio settings — what gets calculated. Changing these needs a recalculation.">
+            <Field label="Benchmark" tip={DEFS.benchmark}>
+              <select id="scr-benchmark" onChange={e => setBenchmark(e.target.value)} value={benchmark}>
+                <option value="">Pick a benchmark…</option>
+                {BENCHMARKS.map((b, i) => {
+                  return <option key={i} value={b}>{b}</option>;
+                })}
+              </select>
+            </Field>
+
+            <SubSection title="Rolling returns" tip={DEFS.rolling}
+              summary={`${optionsInput.rollingReturnsYearsLumpsum?.join('/') || '—'}Y lumpsum · ${optionsInput.rollingReturnsYearsSip?.join('/') || '—'}Y SIP`}>
+              <Field label="Windows — lumpsum"
+                action={<button className="scr-clear" onClick={() => setOptionsInput(prev => ({ ...prev, rollingReturnsYearsLumpsum: [] }))}>Clear</button>}>
+                <CheckboxGroup showClear={false}
+                  options={yearOptionsWith(optionsInput.rollingReturnsYearsLumpsum).map(year => ({ value: String(year), label: `${year}Y` }))}
+                  values={optionsInput.rollingReturnsYearsLumpsum?.map(String) ?? []}
+                  onChange={(selectedValues) => setOptionsInput(prev => ({ ...prev, rollingReturnsYearsLumpsum: selectedValues.map(Number).sort((a, b) => a - b) }))} />
+              </Field>
+              <Field label="Windows — SIP"
+                action={<button className="scr-clear" onClick={() => setOptionsInput(prev => ({ ...prev, rollingReturnsYearsSip: [] }))}>Clear</button>}>
+                <CheckboxGroup showClear={false}
+                  options={yearOptionsWith(optionsInput.rollingReturnsYearsSip).map(year => ({ value: String(year), label: `${year}Y` }))}
+                  values={optionsInput.rollingReturnsYearsSip?.map(String) ?? []}
+                  onChange={(selectedValues) => setOptionsInput(prev => ({ ...prev, rollingReturnsYearsSip: selectedValues.map(Number).sort((a, b) => a - b) }))} />
+              </Field>
+              <Field label="Start date">
+                <input type="date" value={optionsInput.rollingReturnsStartDate ?? ''} onChange={(e) => setOptionsInput(prev => ({ ...prev, rollingReturnsStartDate: e.target.value }))} />
+              </Field>
+              <Field label="SIP amount">
+                <input type="number" value={optionsInput.rollingReturnsSipAmount ?? ''} onChange={(e) => setOptionsInput(prev => ({ ...prev, rollingReturnsSipAmount: e.target.value }))} />
+              </Field>
+              <Field label="Stat columns" tip="Display only — picks which rolling-return columns show in the table. No recalculation needed."
+                action={<button className="scr-clear" onClick={() => setOptionsInput(prev => ({ ...prev, rollingReturnsStatsToShow: [] }))}>Clear</button>}>
+                <CheckboxGroup showClear={false}
+                  options={rollingReturnsStatsOptions.map(({ id, label, tip }) => ({ value: id, label, title: tip }))}
+                  values={optionsInput.rollingReturnsStatsToShow?.map(String) ?? []}
+                  onChange={(selectedValues) => setOptionsInput(prev => ({ ...prev, rollingReturnsStatsToShow: selectedValues }))} />
+              </Field>
+            </SubSection>
+
+            <SubSection title="Ratios &amp; risk"
+              summary={`${optionsInput.ratioStatsToShow?.length || 'no'} ratios · ${optionsInput.ratiosYears?.join('/') || '—'}Y`}>
+              <Field label="Ratio columns" tip="Display only — picks which ratio columns show in the table. No recalculation needed."
+                action={<button className="scr-clear" onClick={() => setOptionsInput(prev => ({ ...prev, ratioStatsToShow: [] }))}>Clear</button>}>
+                <CheckboxGroup showClear={false}
+                  options={ratioStatsOptions.map(({ id, label, tip }) => ({ value: id, label, title: tip }))}
+                  values={optionsInput.ratioStatsToShow?.map(String) ?? []}
+                  onChange={(selectedValues) => setOptionsInput(prev => ({ ...prev, ratioStatsToShow: selectedValues }))} />
+              </Field>
+              <Field label="Years">
+                <CheckboxGroup
+                  options={yearOptionsWith(optionsInput.ratiosYears).map(year => ({ value: String(year), label: `${year}Y` }))}
+                  values={optionsInput.ratiosYears?.map(String) ?? []}
+                  onChange={(selectedValues) => setOptionsInput(prev => ({ ...prev, ratiosYears: selectedValues.map(Number).sort((a, b) => a - b) }))} />
+              </Field>
+            </SubSection>
+          </Section>
+
+          <Section title="Visualise" summary={visualiseSummary}
+            hint="What to show of what's been calculated. Everything here is display-only.">
+            <Field label="Show only saved funds" tip="Applies to both tabs. Either checked limits the table (and the charts) to that list; both checked = either list. Charts always plot saved funds only — with nothing checked they plot both lists.">
+              <div className="scr-chips">
+                <label title="Limit the table and charts to shortlisted funds">
+                  <input type="checkbox" checked={filters.onlyShortlist} onChange={e => setFilters((prev) => ({...prev, onlyShortlist: e.target.checked}))} />
+                  <span>Shortlist</span>
+                </label>
+                <label title="Limit the table and charts to favourited funds">
+                  <input type="checkbox" checked={filters.onlyFavourites} onChange={e => setFilters((prev) => ({...prev, onlyFavourites: e.target.checked}))} />
+                  <span>Favourites</span>
+                </label>
+              </div>
+            </Field>
+
+            <div className="scr-vis-tabs">
+              <button className={`scr-tab scr-tab--sm ${rightTab === 'tables' ? 'active' : ''}`} onClick={() => setRightTab('tables')}>Table</button>
+              <button className={`scr-tab scr-tab--sm ${rightTab === 'charts' ? 'active' : ''}`} onClick={() => setRightTab('charts')}>Charts</button>
+            </div>
+
+            {rightTab === 'tables' && <div className="scr-sub">
+              {hasCalculated ? <Field label="Column groups"
+                action={<button className="scr-clear" onClick={() => setOptionsInput(prev => ({ ...prev, statsGroupsToShow: [] }))}>Clear</button>}>
+                <CheckboxGroup showClear={false}
+                  options={ALL_COLUMN_GROUPS.map(group => ({ value: group, label: group.replace(/_/g, ' '), title: GROUP_TIPS[group] }))}
+                  values={optionsInput.statsGroupsToShow ?? []}
+                  onChange={(selectedValues) => setOptionsInput(prev => ({ ...prev, statsGroupsToShow: selectedValues }))} />
+              </Field> : <div className="scr-hint">The table's columns ARE the calculated stats — until the first Calculate there's nothing to show or hide, so the column controls appear here after it.</div>}
+              {hasCalculated && <div className="scr-chips">
+                <label title="Color cells green/red by whether the fund beats the current list's average on that column (direction-aware)">
+                  <input type="checkbox" checked={optionsInput.heatMap} onChange={(e) => setOptionsInput(prev => ({ ...prev, heatMap: e.target.checked }))} />
+                  <span>Heat map</span>
+                </label>
+              </div>}
+            </div>}
+
+            {rightTab === 'charts' && <div className="scr-sub">
+              <div className="scr-hint">Charts plot your saved funds — the checkboxes above pick which list. They draw straight from NAV history, so they work before calculating.</div>
+            </div>}
+          </Section>
         </div>
 
-        <div>
-          <div>
-            <label>
-              <span style={{display: 'inline-block', width: 150}}>Custom SIP Amount</span>
-              <input type="number" value={optionsInput.customSipAmount ?? ''} onChange={(e) => setOptionsInput(prev => ({ ...prev, customSipAmount: Number(e.target.value) }))} />
-            </label>
-            <label>
-              <span>SIP Start Date</span>
-              <input type="date" value={optionsInput.customSipStartDate ?? ''} onChange={(e) => setOptionsInput(prev => ({ ...prev, customSipStartDate: e.target.value }))} />
-            </label>
-            <label>
-              <span>SIP End Date</span>
-              <input type="date" value={optionsInput.customSipEndDate ?? ''} onChange={(e) => setOptionsInput(prev => ({ ...prev, customSipEndDate: e.target.value }))} />
-            </label>
+        <div className="scr-left-bottom">
+          <div title={calcTitle} onClick={() => {
+            // The disabled button swallows clicks; the wrapper walks you to the missing benchmark.
+            if (benchmark || calculating) return;
+            const section = document.getElementById('scr-analyse');
+            if (section) section.open = true; // onToggle syncs the Section's state
+            const select = document.getElementById('scr-benchmark');
+            select?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+            select?.focus({ preventScroll: true });
+          }}>
+            <button className="scr-calc" disabled={!needsCalc || calculating || !benchmark} onClick={() => calculateAll()}>
+              {calculating ? 'CALCULATING…' : !benchmark ? 'PICK A BENCHMARK' : needsCalc ? 'CALCULATE' : 'UP TO DATE'}
+            </button>
           </div>
+          {progress && <div className="scr-progress"><div style={{ width: `${Math.round((progress.done / progress.total) * 100)}%` }} /></div>}
+          <div className="scr-msg" title={message ?? ''}>{message}</div>
 
-          <div>
-            <label>
-              <span>Custom Lumpsum Amount</span>
-              <input type="number" value={optionsInput.customLumpsumAmount ?? ''} onChange={(e) => setOptionsInput(prev => ({ ...prev, customLumpsumAmount: Number(e.target.value) }))} />
-            </label>
-            <label>
-              <span style={{display: 'inline-block', width: 150}}>Lumpsum Buy Date</span>
-              <input type="date" value={optionsInput.customLumpsumBuyDate ?? ''} onChange={(e) => setOptionsInput(prev => ({ ...prev, customLumpsumBuyDate: e.target.value }))} />
-            </label>
-            <label>
-              <span style={{display: 'inline-block', width: 150}}>Lumpsum Sell Date</span>
-              <input type="date" value={optionsInput.customLumpsumSellDate ?? ''} onChange={(e) => setOptionsInput(prev => ({ ...prev, customLumpsumSellDate: e.target.value }))} />
-            </label>
-          </div>
-          <div>
-            <label>
-              <span style={{display: 'inline-block', width: 150}}>Rolling Start Date</span>
-              <input type="date" value={optionsInput.rollingReturnsStartDate ?? ''} onChange={(e) => setOptionsInput(prev => ({ ...prev, rollingReturnsStartDate: e.target.value }))} />
-            </label>
-            <label>
-              <span>Rolling SIP Amount</span>
-              <input type="number" value={optionsInput.rollingReturnsSipAmount ?? ''} onChange={(e) => setOptionsInput(prev => ({ ...prev, rollingReturnsSipAmount: e.target.value }))} />
-            </label>
-          </div>
+          <SavedFundsPanel allFunds={allFunds} shortlist={shortlist} favourites={favourites}
+            toggleShortlist={toggleShortlist} toggleFavourites={toggleFavourites} />
+        </div>
+      </aside>
 
-          <div>
-            <span style={{display: 'inline-block', width: 150}}>Years (Lumpsum)</span>
-            <CheckboxGroup
-              options={ALL_RR_WINDOWS.map(year => ({ value: String(year), label: `${year}Y` }))}
-              values={optionsInput.rollingReturnsYearsLumpsum?.map(String) ?? []}
-              onChange={(selectedValues) => setOptionsInput(prev => ({ ...prev, rollingReturnsYearsLumpsum: selectedValues.map(Number).sort((a, b) => a - b) }))} />
-          </div>
-          <div>
-            <span style={{display: 'inline-block', width: 150}}>Years (SIP)</span>
-            <CheckboxGroup
-              options={ALL_RR_WINDOWS.map(year => ({ value: String(year), label: `${year}Y` }))}
-              values={optionsInput.rollingReturnsYearsSip?.map(String) ?? []}
-              onChange={(selectedValues) => setOptionsInput(prev => ({ ...prev, rollingReturnsYearsSip: selectedValues.map(Number).sort((a, b) => a - b) }))} />
-          </div>
+      <RailResizer railRef={railRef} />
 
-          <div>
-            <span style={{display: 'inline-block', width: 150}}>Ratios Years</span>
-            <CheckboxGroup
-              options={ALL_RR_WINDOWS.map(year => ({ value: String(year), label: `${year}Y` }))}
-              values={optionsInput.ratiosYears?.map(String) ?? []}
-              onChange={(selectedValues) => setOptionsInput(prev => ({ ...prev, ratiosYears: selectedValues.map(Number).sort((a, b) => a - b) }))} />
-          </div>
-
-          <div>
-            <span style={{display: 'inline-block', width: 150}}>Rolling Stats</span>
-            <CheckboxGroup
-              options={rollingReturnsStatsOptions.map(({ id, label }) => ({ value: id, label }))}
-              values={optionsInput.rollingReturnsStatsToShow?.map(String) ?? []}
-              onChange={(selectedValues) => setOptionsInput(prev => ({ ...prev, rollingReturnsStatsToShow: selectedValues }))} />
-          </div>
-
-          <div>
-            <span style={{display: 'inline-block', width: 150}}>Ratios</span>
-            <CheckboxGroup
-              options={ratioStatsOptions.map(({ id, label }) => ({ value: id, label }))}
-              values={optionsInput.ratioStatsToShow?.map(String) ?? []}
-              onChange={(selectedValues) => setOptionsInput(prev => ({ ...prev, ratioStatsToShow: selectedValues }))} />
-          </div>
-
-          {/* <div>
-            <span style={{display: 'inline-block', width: 150}}>Return/Risk Ratios</span>
-            <CheckboxGroup
-              options={[
-                { label: 'Std Dev', value: 'std' },
-                { label: 'Alpha', value: 'alpha' },
-                { label: 'Beta', value: 'beta' },
-                { label: 'R-Squared', value: 'rsquared' },
-                { label: 'Sharpe', value: 'sharpe' },
-                { label: 'Sortino', value: 'sortino' },
-                { label: 'Treynor', value: 'treynor' },
-                { label: 'Information Ratio', value: 'info_ratio' },
-              ]}
-              values={optionsInput.riskMetricsToShow ?? []}
-              onChange={(selectedValues) => setOptionsInput(prev => ({ ...prev, riskMetricsToShow: selectedValues }))} />
-          </div> */}
+      {/* ---------- RIGHT RAIL ---------- */}
+      <section className="scr-right">
+        <div className="scr-tabs">
+          <button className={`scr-tab ${rightTab === 'tables' ? 'active' : ''}`} onClick={() => setRightTab('tables')}>Table</button>
+          <button className={`scr-tab ${rightTab === 'charts' ? 'active' : ''}`} onClick={() => setRightTab('charts')} title="Charts plot your saved funds (shortlist + favourites)">Charts</button>
+          <span className="scr-tabs-meta">{filteredFunds.length} fund{filteredFunds.length === 1 ? '' : 's'}{calculatedSignature !== null && missingStats > 0 ? ` · ${missingStats} uncalculated` : ''}</span>
         </div>
 
-        <div>
-          <span style={{display: 'inline-block', width: 150}}>Stats to show:</span>
-          {ALL_COLUMN_GROUPS.map(group => {
-            return (<span key={group}>
-              <label>
-                <input type="checkbox" checked={optionsInput.statsGroupsToShow?.includes(group)} onChange={(e) => {
-                  if (e.target.checked) {
-                    setOptionsInput(prev => ({ ...prev, statsGroupsToShow: [...(prev.statsGroupsToShow ?? []), group] }));
-                  } else {
-                    setOptionsInput(prev => ({ ...prev, statsGroupsToShow: prev.statsGroupsToShow?.filter(g => g !== group) }));
-                  }
-                }} />
-                <span>{group}</span>
-              </label>
-            </span>);
-          })}
-        </div>
-        <div>
-          <label>
-            <span>Heat Map</span>
-            <input type="checkbox" checked={optionsInput.heatMap} onChange={(e) => setOptionsInput(prev => ({ ...prev, heatMap: e.target.checked }))} />
-          </label>
-        </div>
+        {rightTab === 'charts' && <div className="scr-tabpanel"><div className="scr-charts">
+          <ChartsSection funds={graphFunds} benchmark={benchmark} optionsInput={optionsInput} />
+        </div></div>}
 
-      </details>
-    </div>
+        {rightTab === 'tables' && !hasCalculated && <div className="scr-tabpanel"><div className="scr-tables">
+          <div className="scr-precalc">Stats appear after your first Calculate — narrow down and shortlist in the meantime.</div>
+          <div className="scr-precalc-cats">
+            {fundGroups.map(([cat, funds]) => (
+              <div key={cat} className="scr-cat-block">
+                <div className="scr-cat-block-head"><strong>{cat}</strong> <span className="sml">({funds.length})</span></div>
+                <div className="scr-cat-block-list">
+                  {funds.map(fund => (
+                    <div key={fund.info.amfiCode} className="scr-cat-block-item">
+                      <FundLabel info={fund.info} favourites={favourites} shortlist={shortlist}
+                        toggleFavourites={toggleFavourites} toggleShortlist={toggleShortlist} />
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div></div>}
 
-
-    {/* <details>
-      <summary>Options Input</summary>
-      <pre>{JSON.stringify(optionsInput, null, 2)}</pre>
-    </details> */}
-
-    <div>
-      <button style={{ padding: '10px 20px'}} onClick={() => calculateAll()}>{calculating ? 'Calculating...' : 'CALCULATE'}</button>
-    </div>
-    <div>{message}</div>
-
-    <div>Funds: {filteredFunds.length}</div>
-    <div>Metrics: {Object.keys(filteredFunds[0]?.stats ?? {}).length}</div>
-
-    {/* CHARTS */}
-    <details>
-      <summary><strong>CHARTS</strong></summary>
-
-      <ChartsSection funds={graphFunds} benchmark={benchmark} />
-    </details>
-
-    {/* FUNDS */}
-    <table style={{fontSize: 14}}>
+        {rightTab === 'tables' && hasCalculated && <div className="scr-tabpanel"><div className="scr-tables">
+    <table style={{fontSize: 14}} ref={tableRef}>
       <thead>
+        <tr className="scr-thead-groups">
+          <th></th>
+          {(() => {
+            const runs = [];
+            shownColumns.forEach(col => {
+              const group = col.group ?? '';
+              const last = runs[runs.length - 1];
+              if (last && last.group === group) last.span++;
+              else runs.push({ group, span: 1 });
+            });
+            return runs.map((run, i) => (
+              <th key={i} colSpan={run.span} title={GROUP_TIPS[run.group]}>
+                {/* sticks inside wide groups so the title stays in view while scrolling */}
+                <span className="scr-group-label">{run.group.replace(/_/g, ' ')}</span>
+              </th>
+            ));
+          })()}
+        </tr>
         <tr>
-          <th style={{minWidth: '300px', ...sortableTh}} onClick={() => toggleSort('name')}>Name{sortArrow('name')}</th>
-          {visibleColumns.map(col => {
-            return (<th key={col.id} style={sortableTh} onClick={() => toggleSort(col.id)}>{col.name}{sortArrow(col.id)}</th>);
+          <th style={{minWidth: '300px', ...sortableTh}} onClick={() => toggleSort('name')}>{sort.by === 'name' ? `Name${sortArrow('name')}` : ''}</th>
+          {shownColumns.map((col, i) => {
+            const startsGroup = i === 0 || (shownColumns[i - 1].group ?? '') !== (col.group ?? '');
+            return (<th key={col.id} className={startsGroup ? 'scr-gs' : undefined} style={sortableTh} title={columnTip(col.id)} onClick={() => toggleSort(col.id)}>{col.name}{sortArrow(col.id)}</th>);
           })}
         </tr>
       </thead>
       <tbody>
-        {/* <tr>
-          <td style={{}} >name</td>
-          {visibleColumns.map(col => {
-            return (<td key={col.id} style={{}}>{col.id}</td>);
-          })}
-        </tr> */}
-        <tr>
+        {hasCalculated && <tr className="scr-pin-bm">
           <td><strong>{benchmark}</strong></td>
-          {visibleColumns.map(col => {
+          {shownColumns.map(col => {
             return (<td key={col.id} className={col.id.replaceAll(/\s+/g, '')} style={{height: '1px', padding: 0, width: 'max-content', whiteSpace: 'nowrap'}}>
               <div style={{height: '100%'}}>{col.cell({ info: { name: benchmark }, stats: benchmarkStats })}</div>
             </td>);
           })}
-        </tr>
-        <tr>
-          <td><strong>Average (current list)</strong></td>
-          {visibleColumns.map(col => {
+        </tr>}
+        {hasCalculated && <tr className="scr-pin-avg">
+          <td>
+            <button className="scr-avg-toggle" title="Click to switch between the list's average and its median"
+              onClick={() => setAvgMode(prev => (prev === 'avg' ? 'median' : 'avg'))}>
+              <strong>{avgMode === 'avg' ? 'Average' : 'Median'} (current list)</strong> ▾
+            </button>
+          </td>
+          {shownColumns.map(col => {
             return (<td key={col.id} className={col.id.replaceAll(/\s+/g, '')} style={{height: '1px', padding: 0, width: 'max-content', whiteSpace: 'nowrap'}}>
-              <div style={{height: '100%'}}>{col.cell({ info: { name: 'average' }, stats: averageStats })}</div>
+              <div style={{height: '100%'}}>{col.cell({ info: { name: avgMode }, stats: avgMode === 'avg' ? averageStats : medianStats })}</div>
             </td>);
           })}
-        </tr>
-        {sortedFunds.map(fund => {
-          return (<tr key={fund.info.amfiCode}>
-            <td>
-              <div>
-                <button onClick={() => toggleFavourites(fund.info.amfiCode)}
-                  style={{ border: 'none', background: 'none', cursor: 'pointer', margin: '0 5px 0 0', padding: 2, opacity: favourites.has(fund.info.amfiCode) ? 1 : 0.25 }}
-                  title={favourites.has(fund.info.amfiCode) ? 'Remove from favourites' : 'Add to favourites'}>{icons.favourite}</button>
-               <span style={{}}>{formatFundName(fund.info.name)}</span>
-              </div>
-              <div>
-                <button onClick={() => toggleShortlist(fund.info.amfiCode)}
-                  style={{ border: 'none', background: 'none', cursor: 'pointer', margin: '0 5px 0 0', padding: 2, opacity: shortlist.has(fund.info.amfiCode) ? 1 : 0.25 }}
-                  title={shortlist.has(fund.info.amfiCode) ? 'Remove from shortlist' : 'Add to shortlist'}>{icons.shortlist}</button>
-                <span style={{ color: fundColor(fund.info) }}>{fund.info.amfiCode}</span> (<span>{fund.info?.category}</span>) <span>{dateToStr(fund.info.oldestNavDate)} ({fund.info.ageYears}Y {fund.info.ageMonths}M)</span>
-              </div>
+        </tr>}
+        {fundGroups.map(([cat, funds]) => (<React.Fragment key={cat}>
+          <tr className="scr-cat-row" onClick={() => toggleCat(cat)}>
+            <td colSpan={shownColumns.length + 1}>
+              {/* the label sticks while the wide row scrolls */}
+              <span className="scr-cat-label">
+                <span className="scr-cat-caret">{collapsedCats.has(cat) ? '▸' : '▾'}</span>
+                <strong>{cat}</strong> <span className="sml">({funds.length})</span>
+              </span>
             </td>
-            {visibleColumns.map(col => {
+          </tr>
+          {!collapsedCats.has(cat) && funds.map(fund => {
+            return (<tr key={fund.info.amfiCode}>
+            <td className="scr-fund-cell">
+              <FundLabel info={fund.info} favourites={favourites} shortlist={shortlist}
+                toggleFavourites={toggleFavourites} toggleShortlist={toggleShortlist} />
+            </td>
+            {shownColumns.map(col => {
               const key = col.id;
-              let color;
-              if (optionsInput.heatMap) {
-                if (col.type === 'returns_perc') {
-                  color = returnsColor(fund.stats[key]);
-                } else if (col.sort) {
-                  color = percentColor(fund.stats[`${key}__rel`]);
-                }
-              }
+              // Diverge around the list average: green = better than average, red = worse.
+              // Empty cells stay uncolored - a missing 15Y number is not "worst".
+              const color = optionsInput.heatMap && Number.isFinite(fund.stats[key])
+                ? heatColor(fund.stats[`${key}__rel`], heatCenter[key]) : undefined;
               return (<td key={key} className={key.replaceAll(/\s+/g, '')} style={{height: '1px', padding: 0, width: 'max-content', whiteSpace: 'nowrap', background: color}}>
                 <div style={{height: '100%', width: '100%', boxSizing: 'border-box'}}>
                   {col.cell(fund)}
@@ -2764,10 +3244,14 @@ function Screener() {
               </td>);
             })}
           </tr>);
-        })}
+          })}
+        </React.Fragment>))}
       </tbody>
     </table>
-  </>);
+        </div></div>}
+      </section>
+    </div>
+  );
 }
 
 export default Screener;
