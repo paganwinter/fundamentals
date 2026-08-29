@@ -48,7 +48,7 @@ async function getIndexNavs(index) {
 }
 
 const fundNavCache = {};
-console.log({fundNavCache});
+// console.log({fundNavCache});
 async function getFundNavs(fund) {
   if (fundNavCache[fund.schemeCode]) {
     // if (fundNavCache[fund.schemeCode].navUpdateDate.toISOString().split('T')[0] === new Date().toISOString().split('T')[0]) {

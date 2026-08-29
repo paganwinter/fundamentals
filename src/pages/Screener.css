@@ -458,8 +458,16 @@
 .scr-thead-groups th + th {
   border-left: 1px solid var(--border);
 }
+/* wide groups: the centered title would sit off-screen — stick it into view instead */
+.scr-group-label {
+  display: inline-block;
+  position: sticky;
+  left: calc(var(--w1, 300px) + 12px);
+  right: 12px;
+}
 .scr-tables thead tr:nth-child(2) th:not(:first-child) {
   text-align: center;
+  white-space: nowrap; /* the sort caret must not wrap the label to two lines */
 }
 .scr-tables thead th.scr-gs {
   border-left: 1px solid var(--border);
@@ -557,6 +565,12 @@
 .scr-mark.off {
   color: var(--gray-400);
 }
+.scr-mark.fav-on {
+  color: #dc2626;
+}
+.scr-mark.short-on {
+  color: #16a34a;
+}
 
 /* pre-calculate: one independently-scrolling block per selected category */
 .scr-precalc-cats {
@@ -573,6 +587,14 @@
   min-height: 130px;
   overflow: hidden;
   resize: vertical;
+}
+/* few categories = no reason to cram them into 28vh scrollers */
+.scr-cat-block:only-child {
+  height: 72vh;
+}
+.scr-cat-block:first-child:nth-last-child(2),
+.scr-cat-block:first-child:nth-last-child(2) ~ .scr-cat-block {
+  height: 42vh;
 }
 .scr-cat-block-head {
   flex: none;
@@ -616,10 +638,9 @@
   .scr-left-scroll {
     overflow-y: visible;
   }
+  /* keep an internal scroller so the sticky headers + pinned rows still work */
   .scr-tabpanel {
-    overflow: visible;
-  }
-  .scr-tables table thead th {
-    position: static;
+    overflow: auto;
+    max-height: 85vh;
   }
 }

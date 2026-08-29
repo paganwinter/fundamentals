@@ -32,9 +32,11 @@ const TRAILING_RETURNS_MONTHS = [1, 3, 6];
 const TRAILING_RETURNS_YEARS = [1, 3, 5, 7, 10, 15];
 
 // ⭐ ✅ 📌 🩵 💙 ♥️ 🟢 🔵 ❇️
+// Text-presentation glyphs (VS15) - the emoji forms render as heavy colored boxes that
+// clash with the outline ♡ / ✓ off-states; color comes from CSS instead.
 const icons = {
-  shortlist: '✅',
-  favourite: '♥️',
+  shortlist: '✔︎',
+  favourite: '♥︎',
 };
 
 const HC_ACCENT = '#2563eb'; // the repo's --primary blue
@@ -483,9 +485,9 @@ function FundLabel({ info, favourites, shortlist, toggleFavourites, toggleShortl
   const isShort = shortlist.has(code);
   return (<>
     <div>
-      <button className={`scr-mark ${isFav ? '' : 'off'}`} onClick={() => toggleFavourites(code)}
+      <button className={`scr-mark ${isFav ? 'fav-on' : 'off'}`} onClick={() => toggleFavourites(code)}
         title={isFav ? 'Favourited — click to remove' : 'Add to favourites (favourites can be charted)'}>{isFav ? icons.favourite : '♡'}</button>
-      <button className={`scr-mark ${isShort ? '' : 'off'}`} onClick={() => toggleShortlist(code)}
+      <button className={`scr-mark ${isShort ? 'short-on' : 'off'}`} onClick={() => toggleShortlist(code)}
         title={isShort ? 'Shortlisted — click to remove' : 'Add to shortlist'}>{isShort ? icons.shortlist : '✓'}</button>
       <span>{formatFundName(info.name)}</span>
     </div>
@@ -638,8 +640,10 @@ const DIST_MODES = [
 const STORAGE_KEY_FILTERS = 'mf-screener-storage:filters';
 const STORAGE_KEY_OPTIONS_INPUTS = 'mf-screener-storage:inputOptions';
 const STORAGE_KEY_OPTIONS_CHARTS = 'mf-screener-storage:chartOptions';
-const STORAGE_KEY_SHORTLIST = 'mf-screener-storage:shortlist-';
+const STORAGE_KEY_SHORTLIST = 'mf-screener-storage:shortlist';
+const STORAGE_KEY_SHORTLIST_LEGACY = 'mf-screener-storage:shortlist-'; // old key had a stray hyphen
 const STORAGE_KEY_FAVORITES = 'mf-screener-storage:favorites';
+const STORAGE_KEY_BENCHMARK = 'mf-screener-storage:benchmark';
 
 const CHART_DEFAULTS = {
   type: 'lumpsum',
@@ -804,7 +808,8 @@ function RollingReturnsLineChart({ data, seriesMeta, relative }) {
         gridLineWidth: 1, gridLineDashStyle: 'Dash', gridLineColor: c.gridLine,
       },
       yAxis: {
-        labels: { formatter() { return `${this.value.toFixed(0)}%`; }, style: { fontSize: '11px', color: c.text } },
+        // align left = outside the plot; Highstock's default draws the labels over the series
+        labels: { align: 'left', formatter() { return `${this.value.toFixed(0)}%`; }, style: { fontSize: '11px', color: c.text } },
         gridLineColor: c.gridLine, gridLineDashStyle: 'Dash',
         plotLines: [{ value: 0, color: c.gray400, width: 1.2, dashStyle: 'ShortDot' }],
         title: { text: '' },
@@ -1085,6 +1090,7 @@ function NavChart({ title, funds, benchmark, setStartDate, setEndDate }) {
       },
       yAxis: {
         labels: {
+          align: 'left', // outside the plot; Highstock's default draws them over the series
           formatter() { return relative ? `${this.value.toFixed(0)}%` : formatNumber(this.value, 0); },
           style: { fontSize: '11px', color: c.text },
         },
@@ -1218,14 +1224,16 @@ function PerformanceChart({ title, subtitle, type, funds, benchmark, amount, sta
       },
       yAxis: [
         {
-          labels: { formatter() { return formatNumber(this.value, 0); }, style: { fontSize: '11px', color: c.text } },
+          // amounts on the left, outside the plot (Highstock defaults draw labels over the series)
+          opposite: false,
+          labels: { align: 'right', x: -4, formatter() { return formatNumber(this.value, 0); }, style: { fontSize: '11px', color: c.text } },
           gridLineColor: c.gridLine, gridLineDashStyle: 'Dash',
           plotLines: [{ value: 0, color: c.gray400, width: 1.2, dashStyle: 'ShortDot' }],
           title: { text: '' },
         },
         {
           opposite: true,
-          labels: { formatter() { return `${this.value.toFixed(0)}%`; }, style: { fontSize: '11px', color: c.text } },
+          labels: { align: 'left', formatter() { return `${this.value.toFixed(0)}%`; }, style: { fontSize: '11px', color: c.text } },
           gridLineWidth: 0,
           title: { text: '' },
         },
@@ -1335,6 +1343,19 @@ function ChartsSection({ funds, benchmark, optionsInput }) {
   const typeLabel = isSip ? 'SIP' : 'Lumpsum';
   const today = dateToStr(new Date());
 
+  // The classic dead end: zoom the NAV chart (which writes Start/End back) to a span shorter
+  // than the rolling window and every rolling chart goes blank. Name the cause instead.
+  const spanYears = startDate && endDate
+    ? (new Date(endDate) - new Date(startDate)) / (365.25 * 24 * 3600 * 1000)
+    : Infinity;
+  const spanTooNarrow = shownFunds.length > 0 && spanYears < opts.windowYears;
+  const spanMsg = (
+    <div style={{ padding: 24, color: 'var(--gray-500)' }}>
+      The Start–End span ({Math.max(0, spanYears).toFixed(1)}y) is shorter than the {opts.windowYears}Y window — every point here is a full {opts.windowYears}-year hold, so no window fits.
+      Widen the dates (Start/End above, or drag the NAV timeline) or pick a smaller window.
+    </div>
+  );
+
   return (<>
     <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', margin: '10px 0' }}>
       <strong>Funds</strong>
@@ -1383,7 +1404,7 @@ function ChartsSection({ funds, benchmark, optionsInput }) {
       </label>
       <label>
         <span>End</span>
-        <input type="date" value={endDate ? dateToStr(endDate) : ''} onChange={e => { console.log(e.target.value); setEndDate(e.target.value); }} />
+        <input type="date" value={endDate ? dateToStr(endDate) : ''} onChange={e => setEndDate(e.target.value)} />
       </label>
       {isSip && <span style={{ color: 'var(--gray-500)' }} title="From Analyse → Rolling returns → SIP amount">SIP {formatNumber(rollingSipAmount, 0)}/m</span>}
       <label>
@@ -1395,7 +1416,7 @@ function ChartsSection({ funds, benchmark, optionsInput }) {
 
     <details open>
       <summary><strong className="tip" title={DEFS.rolling}>Rolling Returns ({typeLabel} {opts.windowYears}Y){opts.relative ? ' — relative to benchmark' : ''}</strong></summary>
-      <RollingReturnsLineChart data={lineData} seriesMeta={seriesMeta} relative={opts.relative} />
+      {spanTooNarrow ? spanMsg : <RollingReturnsLineChart data={lineData} seriesMeta={seriesMeta} relative={opts.relative} />}
     </details>
 
     <details style={{ marginTop: 12 }} open>
@@ -1419,7 +1440,7 @@ function ChartsSection({ funds, benchmark, optionsInput }) {
       <div style={{ display: 'flex', gap: 15, alignItems: 'flex-start', marginTop: 12 }}>
         <div style={{ flex: 3, minWidth: 0 }}>
           <strong>Distribution ({typeLabel} {opts.windowYears}Y)</strong>
-          {opts.distMode
+          {spanTooNarrow ? spanMsg : opts.distMode
             ? <RollingReturnsDistributionChart
               entriesByKey={entriesByKey}
               seriesMeta={seriesMeta}
@@ -1429,10 +1450,10 @@ function ChartsSection({ funds, benchmark, optionsInput }) {
         </div>
         <div style={{ flex: 2, minWidth: 0 }}>
           <strong className="tip" title={CHART_DEFS.boxplot}>Box Plot</strong> <span style={{ color: 'var(--gray-500)' }}>min / p25 / median / p75 / max</span>
-          <RollingReturnsBoxPlot
+          {spanTooNarrow ? spanMsg : <RollingReturnsBoxPlot
             entriesByKey={entriesByKey}
             seriesMeta={seriesMeta}
-            windowYears={opts.windowYears} />
+            windowYears={opts.windowYears} />}
         </div>
       </div>
     </details>
@@ -1873,6 +1894,7 @@ function Screener() {
     localStorage.setItem(STORAGE_KEY_FILTERS, '');
     localStorage.setItem(STORAGE_KEY_OPTIONS_INPUTS, '');
     localStorage.setItem(STORAGE_KEY_OPTIONS_CHARTS, '');
+    localStorage.removeItem(STORAGE_KEY_BENCHMARK);
   };
 
   const [allFunds, setAllFunds] = useState([]);
@@ -1959,11 +1981,17 @@ function Screener() {
       ratioStatsToShow: [],
     };
   });
-  // Deliberately unset - picking one is the first thing Visualise asks of you.
-  const [benchmark, setBenchmark] = useState('');
+  // Broad default; the picker sits at the top of Analyse. Persisted - '' (explicitly cleared) too.
+  const [benchmark, setBenchmark] = useState(() => {
+    try { return localStorage.getItem(STORAGE_KEY_BENCHMARK) ?? 'NIFTY_LARGEMIDCAP_250'; }
+    catch { return 'NIFTY_LARGEMIDCAP_250'; }
+  });
 
   const [shortlist, setShortlist] = useState(() => {
-    try { return new Set(JSON.parse(localStorage.getItem(STORAGE_KEY_SHORTLIST) || '[]')); }
+    try {
+      return new Set(JSON.parse(localStorage.getItem(STORAGE_KEY_SHORTLIST)
+        ?? localStorage.getItem(STORAGE_KEY_SHORTLIST_LEGACY) ?? '[]'));
+    }
     catch { return new Set(); }
   });
   const [favourites, setFavourites] = useState(() => {
@@ -2007,6 +2035,9 @@ function Screener() {
       table.style.setProperty('--h1', `${h1}px`);
       table.style.setProperty('--h2', `${theadH}px`);
       table.style.setProperty('--h3', `${theadH + bmH}px`);
+      // name-column width: sticky group labels park just right of it
+      const w1 = headRows[1]?.querySelector('th')?.offsetWidth ?? 300;
+      table.style.setProperty('--w1', `${w1}px`);
     };
     measure();
     window.addEventListener('resize', measure);
@@ -2067,6 +2098,9 @@ function Screener() {
   useEffect(() => {
     localStorage.setItem(STORAGE_KEY_OPTIONS_INPUTS, JSON.stringify(optionsInput));
   }, [optionsInput]);
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEY_BENCHMARK, benchmark);
+  }, [benchmark]);
 
   function toggleShortlist(amfiCode) {
     setShortlist(prev => {
@@ -2092,7 +2126,7 @@ function Screener() {
       return { by: null, dir: 'desc' };
     });
   }
-  const sortArrow = (colId) => (sort.by === colId ? (sort.dir === 'desc' ? ' ▼' : ' ▲') : '');
+  const sortArrow = (colId) => (sort.by === colId ? (sort.dir === 'desc' ? ' ▾' : ' ▴') : '');
   const sortableTh = { cursor: 'pointer', _userSelect: 'none', padding: '10px'};
 
 
@@ -2516,6 +2550,19 @@ function Screener() {
   }
   const amfiCategories = sortCategories([...new Set(allFunds.map(f => f.amfiCategory))]);
   const customCategories = sortCategories([...new Set(allFunds.map(f => f.customCategory))]);
+  // The scheme prefix ("Equity Scheme - ", "Equity : ") ate most of the option width and left the
+  // labels clipped - render it once as an <optgroup> instead. Option values stay the full name.
+  const groupCatOptions = (cats, sep) => {
+    const groups = new Map();
+    cats.forEach(cat => {
+      const idx = cat.indexOf(sep);
+      const head = idx === -1 ? 'Other' : cat.slice(0, idx);
+      const tail = idx === -1 ? cat : cat.slice(idx + sep.length);
+      if (!groups.has(head)) groups.set(head, []);
+      groups.get(head).push({ cat, label: tail });
+    });
+    return [...groups.entries()];
+  };
   // console.log({amfiCategories});
   // console.log({customCategories});
 
@@ -2714,7 +2761,7 @@ function Screener() {
 
         options,
       });
-      console.log(`${count}/${filteredFunds.length} STATS [${fund.info.name}]`, (new Date() - tFundStats), 'ms');
+      // console.log(`${count}/${filteredFunds.length} STATS [${fund.info.name}]`, (new Date() - tFundStats), 'ms');
       setMessage(`Calculated stats for ${count}/${filteredFunds.length} [${fund.info.name}]`);
       setProgress({ done: count, total: filteredFunds.length });
 
@@ -2866,20 +2913,28 @@ function Screener() {
                     so picking in one clears the other to avoid an accidental empty intersection. */}
                 <select multiple size={8} value={filters.amfiCategories} onChange={e => setFilters((prev) => ({...prev, amfiCategories: Array.from(e.target.selectedOptions, option => option.value).filter(Boolean), customCategories: []}))} style={{ appearance: 'base-select' }}>
                   <option value="">All</option>
-                  {amfiCategories.map((cat, i) => {
-                    const catFunds = allFunds.filter(f => f.amfiCategory === cat);
-                    return <option key={i} value={cat}>{cat} ({catFunds.length})</option>;
-                  })}
+                  {groupCatOptions(amfiCategories, ' - ').map(([head, items]) => (
+                    <optgroup key={head} label={head}>
+                      {items.map(({ cat, label }) => {
+                        const catFunds = allFunds.filter(f => f.amfiCategory === cat);
+                        return <option key={cat} value={cat} title={cat}>{label} ({catFunds.length})</option>;
+                      })}
+                    </optgroup>
+                  ))}
                 </select>
               </details>
               <details className="scr-mini" open>
                 <summary>Custom categories</summary>
                 <select multiple size={8} value={filters.customCategories} onChange={e => setFilters((prev) => ({...prev, customCategories: Array.from(e.target.selectedOptions, option => option.value).filter(Boolean), amfiCategories: []}))} style={{ appearance: 'base-select' }}>
                   <option value="">All</option>
-                  {customCategories.map((cat, i) => {
-                    const catFunds = allFunds.filter(f => f.customCategory === cat);
-                    return <option key={i} value={cat}>{cat} ({catFunds.length})</option>;
-                  })}
+                  {groupCatOptions(customCategories, ' : ').map(([head, items]) => (
+                    <optgroup key={head} label={head}>
+                      {items.map(({ cat, label }) => {
+                        const catFunds = allFunds.filter(f => f.customCategory === cat);
+                        return <option key={cat} value={cat} title={cat}>{label} ({catFunds.length})</option>;
+                      })}
+                    </optgroup>
+                  ))}
                 </select>
               </details>
 
@@ -3081,7 +3136,7 @@ function Screener() {
         <div className="scr-tabs">
           <button className={`scr-tab ${rightTab === 'tables' ? 'active' : ''}`} onClick={() => setRightTab('tables')}>Table</button>
           <button className={`scr-tab ${rightTab === 'charts' ? 'active' : ''}`} onClick={() => setRightTab('charts')} title="Charts plot your saved funds (shortlist + favourites)">Charts</button>
-          <span className="scr-tabs-meta">{filteredFunds.length} funds{calculatedSignature !== null && missingStats > 0 ? ` · ${missingStats} uncalculated` : ''}</span>
+          <span className="scr-tabs-meta">{filteredFunds.length} fund{filteredFunds.length === 1 ? '' : 's'}{calculatedSignature !== null && missingStats > 0 ? ` · ${missingStats} uncalculated` : ''}</span>
         </div>
 
         {rightTab === 'charts' && <div className="scr-tabpanel"><div className="scr-charts">
@@ -3121,7 +3176,10 @@ function Screener() {
               else runs.push({ group, span: 1 });
             });
             return runs.map((run, i) => (
-              <th key={i} colSpan={run.span} title={GROUP_TIPS[run.group]}>{run.group.replace(/_/g, ' ')}</th>
+              <th key={i} colSpan={run.span} title={GROUP_TIPS[run.group]}>
+                {/* sticks inside wide groups so the title stays in view while scrolling */}
+                <span className="scr-group-label">{run.group.replace(/_/g, ' ')}</span>
+              </th>
             ));
           })()}
         </tr>
@@ -3174,7 +3232,9 @@ function Screener() {
             {shownColumns.map(col => {
               const key = col.id;
               // Diverge around the list average: green = better than average, red = worse.
-              const color = optionsInput.heatMap ? heatColor(fund.stats[`${key}__rel`], heatCenter[key]) : undefined;
+              // Empty cells stay uncolored - a missing 15Y number is not "worst".
+              const color = optionsInput.heatMap && Number.isFinite(fund.stats[key])
+                ? heatColor(fund.stats[`${key}__rel`], heatCenter[key]) : undefined;
               return (<td key={key} className={key.replaceAll(/\s+/g, '')} style={{height: '1px', padding: 0, width: 'max-content', whiteSpace: 'nowrap', background: color}}>
                 <div style={{height: '100%', width: '100%', boxSizing: 'border-box'}}>
                   {col.cell(fund)}
