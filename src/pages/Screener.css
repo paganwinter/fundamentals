@@ -49,12 +49,14 @@
   background: var(--border);
 }
 .scr-left-scroll {
-  flex: 1 1 auto;
+  /* size to the sections, shrink when they outgrow the rail - leftover height goes
+     to the bottom cluster so the saved panel fills it instead of a dead gap */
+  flex: 0 1 auto;
   min-height: 0;
   overflow-y: auto;
 }
 .scr-left-bottom {
-  flex: none;
+  flex: 1 0 auto;
   border-top: 1px solid var(--border);
   padding: 10px 12px 12px;
   display: flex;
@@ -258,11 +260,16 @@
   text-overflow: ellipsis;
 }
 .scr-saved {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
   border: 1px solid var(--border);
   border-radius: 6px;
   overflow: hidden;
 }
 .scr-saved-tabs {
+  flex: none;
   display: flex;
   gap: 4px;
   align-items: flex-end;
@@ -270,7 +277,8 @@
   border-bottom: 1px solid var(--border);
 }
 .scr-saved-list {
-  height: 200px;
+  flex: 1 1 auto;
+  min-height: 84px;
   overflow-y: auto;
   padding: 6px 8px;
   display: flex;
@@ -307,10 +315,28 @@
   margin-left: auto;
   border: none;
   background: none;
-  padding: 0 2px;
+  padding: 0 2px 4px;
   cursor: pointer;
   color: var(--scr-accent);
   font-size: 11px;
+  position: relative;
+}
+/* draining bar = time left before the removed row disappears (keep in sync with the 6s purge) */
+.scr-saved-undo::after {
+  content: '';
+  position: absolute;
+  left: 2px;
+  right: 2px;
+  bottom: 1px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--scr-accent);
+  transform-origin: left;
+  animation: scr-undo-drain 6s linear forwards;
+}
+@keyframes scr-undo-drain {
+  from { transform: scaleX(1); }
+  to { transform: scaleX(0); }
 }
 .scr-saved-dot {
   width: 8px;
@@ -421,12 +447,22 @@
   z-index: 5;
 }
 .scr-thead-groups th {
-  text-align: left;
+  text-align: center;
   font-size: 11px;
   letter-spacing: 0.6px;
   text-transform: capitalize;
   color: var(--gray-500);
   padding: 6px 10px 2px;
+}
+/* separators between column groups, carried through both header rows */
+.scr-thead-groups th + th {
+  border-left: 1px solid var(--border);
+}
+.scr-tables thead tr:nth-child(2) th:not(:first-child) {
+  text-align: center;
+}
+.scr-tables thead th.scr-gs {
+  border-left: 1px solid var(--border);
 }
 .scr-tables .scr-pin-bm td,
 .scr-tables .scr-pin-avg td {
@@ -444,6 +480,17 @@
 .scr-tables .scr-pin-bm td:first-child,
 .scr-tables .scr-pin-avg td:first-child {
   z-index: 4;
+}
+/* the pinned aggregate row's label is a button that flips average <-> median */
+.scr-avg-toggle {
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: none;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  white-space: nowrap;
 }
 
 /* thin progress bar under the calculate button */
@@ -539,6 +586,11 @@
   min-height: 0;
   overflow-y: auto;
   padding: 4px 10px 8px;
+  /* as many columns as fit (2-3 on a normal screen) */
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  column-gap: 22px;
+  align-content: start;
 }
 .scr-cat-block-item {
   padding: 5px 0;

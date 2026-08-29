@@ -399,10 +399,10 @@ function heatColor(rel, center) {
   return up ? `rgba(16, 185, 129, ${alpha.toFixed(3)})` : `rgba(239, 68, 68, ${alpha.toFixed(3)})`;
 }
 
-function Section({ title, hint, defaultOpen = false, summary, children }) {
+function Section({ title, hint, defaultOpen = false, summary, id, children }) {
   const [open, setOpen] = useState(defaultOpen);
   return (
-    <details className="scr-section" open={open} onToggle={e => setOpen(e.currentTarget.open)}>
+    <details id={id} className="scr-section" open={open} onToggle={e => setOpen(e.currentTarget.open)}>
       <summary title={hint}>
         {title}
         {!open && summary && <span className="scr-sum">{summary}</span>}
@@ -1879,6 +1879,8 @@ function Screener() {
   const [fundStats, setFundStats] = useState([]);
   const [benchmarkStats, setBenchmarkStats] = useState({});
   const [averageStats, setAverageStats] = useState({});
+  // The pinned aggregate row can show the mean or the median of each column.
+  const [avgMode, setAvgMode] = useState('avg');
 
   // const [filters, setFilters] = useState({
   //   categories: ['Equity Scheme - Large & Mid Cap Fund'],
@@ -1955,9 +1957,6 @@ function Screener() {
 
       rollingReturnsStatsToShow: [],
       ratioStatsToShow: [],
-
-      plotFavourites: true,
-      plotShortlist: true,
     };
   });
   // Deliberately unset - picking one is the first thing Visualise asks of you.
@@ -2493,9 +2492,11 @@ function Screener() {
   });
   const fundGroups = [...fundGroupsMap.entries()];
 
-  // What feeds the charts - favourites, shortlist, or both (Visualise > Charts).
-  const plotFavourites = optionsInput.plotFavourites ?? true;
-  const plotShortlist = optionsInput.plotShortlist ?? true;
+  // Charts always plot saved funds. The "show only saved" checkboxes double as the source
+  // picker: either checked narrows charts to that list, neither checked means both lists.
+  const anySavedFilter = filters.onlyShortlist || filters.onlyFavourites;
+  const plotFavourites = anySavedFilter ? filters.onlyFavourites : true;
+  const plotShortlist = anySavedFilter ? filters.onlyShortlist : true;
   const graphFunds = sortedFunds
     .filter(f => (plotFavourites && favourites.has(f.info.amfiCode)) || (plotShortlist && shortlist.has(f.info.amfiCode)))
     .map(f => ({ amfiCode: f.info.amfiCode, name: f.info.name, stats: f.stats }));
@@ -2561,6 +2562,23 @@ function Screener() {
       if (!(high > low)) return;
       const rel = (avg - low) / (high - low);
       heatCenter[col.id] = col.sort === 'asc' ? 1 - rel : rel;
+    });
+  }
+
+  // Median for the pinned aggregate row. Display-side, over the funds currently in view
+  // (the mean row is a calc-time snapshot of the calculated cohort - close, not identical).
+  const medianStats = {};
+  if (hasCalculated && avgMode === 'median') {
+    const byKey = {};
+    filteredFunds.forEach(f => {
+      Object.entries(f.stats).forEach(([key, value]) => {
+        if (Number.isFinite(value)) (byKey[key] = byKey[key] ?? []).push(value);
+      });
+    });
+    Object.entries(byKey).forEach(([key, values]) => {
+      values.sort((a, b) => a - b);
+      const mid = Math.floor(values.length / 2);
+      medianStats[key] = values.length % 2 ? values[mid] : (values[mid - 1] + values[mid]) / 2;
     });
   }
 
@@ -2933,9 +2951,9 @@ function Screener() {
             </SubSection>
           </Section>
 
-          <Section title="Analyse" summary={analyseSummary} hint="Benchmark, rolling-return and ratio settings — what gets calculated. Changing these needs a recalculation.">
+          <Section id="scr-analyse" title="Analyse" summary={analyseSummary} hint="Benchmark, rolling-return and ratio settings — what gets calculated. Changing these needs a recalculation.">
             <Field label="Benchmark" tip={DEFS.benchmark}>
-              <select onChange={e => setBenchmark(e.target.value)} value={benchmark}>
+              <select id="scr-benchmark" onChange={e => setBenchmark(e.target.value)} value={benchmark}>
                 <option value="">Pick a benchmark…</option>
                 {BENCHMARKS.map((b, i) => {
                   return <option key={i} value={b}>{b}</option>;
@@ -2994,13 +3012,13 @@ function Screener() {
 
           <Section title="Visualise" summary={visualiseSummary}
             hint="What to show of what's been calculated. Everything here is display-only.">
-            <Field label="Show only saved funds" tip="Either checked limits the table to saved funds; both checked shows everything on either list">
+            <Field label="Show only saved funds" tip="Applies to both tabs. Either checked limits the table (and the charts) to that list; both checked = either list. Charts always plot saved funds only — with nothing checked they plot both lists.">
               <div className="scr-chips">
-                <label title="Limit the table to shortlisted funds">
+                <label title="Limit the table and charts to shortlisted funds">
                   <input type="checkbox" checked={filters.onlyShortlist} onChange={e => setFilters((prev) => ({...prev, onlyShortlist: e.target.checked}))} />
                   <span>Shortlist</span>
                 </label>
-                <label title="Limit the table to favourited funds">
+                <label title="Limit the table and charts to favourited funds">
                   <input type="checkbox" checked={filters.onlyFavourites} onChange={e => setFilters((prev) => ({...prev, onlyFavourites: e.target.checked}))} />
                   <span>Favourites</span>
                 </label>
@@ -3029,25 +3047,21 @@ function Screener() {
             </div>}
 
             {rightTab === 'charts' && <div className="scr-sub">
-              <Field label="Plot which saved funds">
-                <div className="scr-chips">
-                  <label title="Chart the funds you favourited">
-                    <input type="checkbox" checked={plotFavourites} onChange={(e) => setOptionsInput(prev => ({ ...prev, plotFavourites: e.target.checked }))} />
-                    <span>Favourites</span>
-                  </label>
-                  <label title="Chart the funds you shortlisted">
-                    <input type="checkbox" checked={plotShortlist} onChange={(e) => setOptionsInput(prev => ({ ...prev, plotShortlist: e.target.checked }))} />
-                    <span>Shortlist</span>
-                  </label>
-                </div>
-              </Field>
-              {!hasCalculated && <div className="scr-hint">Charts draw straight from NAV history, so they work before calculating — save a fund and look right.</div>}
+              <div className="scr-hint">Charts plot your saved funds — the checkboxes above pick which list. They draw straight from NAV history, so they work before calculating.</div>
             </div>}
           </Section>
         </div>
 
         <div className="scr-left-bottom">
-          <div title={calcTitle}>
+          <div title={calcTitle} onClick={() => {
+            // The disabled button swallows clicks; the wrapper walks you to the missing benchmark.
+            if (benchmark || calculating) return;
+            const section = document.getElementById('scr-analyse');
+            if (section) section.open = true; // onToggle syncs the Section's state
+            const select = document.getElementById('scr-benchmark');
+            select?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+            select?.focus({ preventScroll: true });
+          }}>
             <button className="scr-calc" disabled={!needsCalc || calculating || !benchmark} onClick={() => calculateAll()}>
               {calculating ? 'CALCULATING…' : !benchmark ? 'PICK A BENCHMARK' : needsCalc ? 'CALCULATE' : 'UP TO DATE'}
             </button>
@@ -3066,7 +3080,7 @@ function Screener() {
       <section className="scr-right">
         <div className="scr-tabs">
           <button className={`scr-tab ${rightTab === 'tables' ? 'active' : ''}`} onClick={() => setRightTab('tables')}>Table</button>
-          <button className={`scr-tab ${rightTab === 'charts' ? 'active' : ''}`} onClick={() => setRightTab('charts')} title={`Charts plot your favourited (${icons.favourite}) funds`}>Charts</button>
+          <button className={`scr-tab ${rightTab === 'charts' ? 'active' : ''}`} onClick={() => setRightTab('charts')} title="Charts plot your saved funds (shortlist + favourites)">Charts</button>
           <span className="scr-tabs-meta">{filteredFunds.length} funds{calculatedSignature !== null && missingStats > 0 ? ` · ${missingStats} uncalculated` : ''}</span>
         </div>
 
@@ -3113,8 +3127,9 @@ function Screener() {
         </tr>
         <tr>
           <th style={{minWidth: '300px', ...sortableTh}} onClick={() => toggleSort('name')}>{sort.by === 'name' ? `Name${sortArrow('name')}` : ''}</th>
-          {shownColumns.map(col => {
-            return (<th key={col.id} style={sortableTh} title={columnTip(col.id)} onClick={() => toggleSort(col.id)}>{col.name}{sortArrow(col.id)}</th>);
+          {shownColumns.map((col, i) => {
+            const startsGroup = i === 0 || (shownColumns[i - 1].group ?? '') !== (col.group ?? '');
+            return (<th key={col.id} className={startsGroup ? 'scr-gs' : undefined} style={sortableTh} title={columnTip(col.id)} onClick={() => toggleSort(col.id)}>{col.name}{sortArrow(col.id)}</th>);
           })}
         </tr>
       </thead>
@@ -3128,10 +3143,15 @@ function Screener() {
           })}
         </tr>}
         {hasCalculated && <tr className="scr-pin-avg">
-          <td><strong>Average (current list)</strong></td>
+          <td>
+            <button className="scr-avg-toggle" title="Click to switch between the list's average and its median"
+              onClick={() => setAvgMode(prev => (prev === 'avg' ? 'median' : 'avg'))}>
+              <strong>{avgMode === 'avg' ? 'Average' : 'Median'} (current list)</strong> ▾
+            </button>
+          </td>
           {shownColumns.map(col => {
             return (<td key={col.id} className={col.id.replaceAll(/\s+/g, '')} style={{height: '1px', padding: 0, width: 'max-content', whiteSpace: 'nowrap'}}>
-              <div style={{height: '100%'}}>{col.cell({ info: { name: 'average' }, stats: averageStats })}</div>
+              <div style={{height: '100%'}}>{col.cell({ info: { name: avgMode }, stats: avgMode === 'avg' ? averageStats : medianStats })}</div>
             </td>);
           })}
         </tr>}
