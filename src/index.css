@@ -47,6 +47,12 @@
   }
 }
 
+/* Without this, `color-scheme: light dark` on :root lets the UA render dark scrollbars,
+   checkboxes and textareas while the app is forced light on a dark-mode OS. */
+[data-theme="light"] {
+  color-scheme: light;
+}
+
 [data-theme="dark"] {
   --text: #c9c5d0;
   --text-h: #f0eef5;
