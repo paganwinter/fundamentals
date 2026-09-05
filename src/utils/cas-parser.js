@@ -73,7 +73,7 @@ function parseCasDate(d) {
   // "01-Jan-2024" → ISO date
   const m = /^(\d{1,2})-([A-Za-z]{3})-(\d{4})$/.exec(d.trim());
   if (!m) return null;
-  const months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   const mi = months.findIndex(x => x.toLowerCase() === m[2].toLowerCase());
   if (mi < 0) return null;
   return `${m[3]}-${String(mi + 1).padStart(2, '0')}-${m[1].padStart(2, '0')}`;
@@ -356,7 +356,7 @@ function parseCAMSFromLines(lines, pageCount) {
   if (explicitSummary) {
     throw Object.assign(
       new Error('This appears to be a Summary CAS. Mitra needs a Detailed CAS — re-download from camsonline.com and choose "Detailed" (not "Summary").'),
-      { code: 'UNSUPPORTED_CAS_SUMMARY' }
+      { code: 'UNSUPPORTED_CAS_SUMMARY' },
     );
   }
 
@@ -447,6 +447,38 @@ function parseCAMSFromLines(lines, pageCount) {
       funds.push(currentFund);
       folios.push(currentFund); // mine
 
+
+      // #region custom
+      // console.log(text, { currentFund });
+      // SAMPLE FOLIO HEADER SECTION
+      // Folio No: <12345 / 01>       PAN: <ABCDE1234F>     KYC: <OK> PAN: <OK>
+      // <First name> <Last name>
+      // <code>-<fund scheme name> - ISIN: <ISIN>(Advisor: <...>) Registrar : <...>
+      // Nominee 1: <name>    Nominee 2: <name>    Nominee 2: <name>
+      const nomineeLineIdx = lines.slice(i).findIndex(l => l.text.match(/Nominee/i));
+      const fundLines = lines.slice(i + 2, i + nomineeLineIdx).map(l => l.text);
+      const fundLine = fundLines.join(' ').replace(/\s*Registrar : CAMS\s*/, '').replace(/\s*Registrar :/, '').replace(/\s*KFINTECH/, '');
+      const isin = fundLine.match(ISIN_TOLERANT_RE)?.[1]?.replace(/\s+/g, '');
+      currentFund.isin = isin;
+
+      // let before = fundLine.slice(0, isinTok.index).replace(/\s*-\s*$/, '').trim();
+      let before = fundLine.split(/-\s+ISIN:/)[0].trim();
+      const codeMatch = SCHEME_CODE_RE.exec(before);
+      let afterCode = codeMatch ? before.slice(codeMatch[0].length) : before;
+      if (!codeMatch) {
+        const inline = /(?:^|\s)([A-Z0-9](?:\s*[A-Z0-9]){0,9})\s*-\s*(.+)$/.exec(before);
+        if (inline) afterCode = inline[2];
+      }
+      const cleaned = cleanSchemeName(afterCode);
+      if (cleaned.length > 6) {
+        currentFund.schemeName = cleaned;
+      }
+      console.log(fundLines.join(' '));
+      console.log(currentFund.isin, currentFund.schemeName);
+      console.log('');
+      // #endregion custom
+
+
       // Investor name: scan the next few lines for a simple capitalized name
       if (!investorName) {
         for (let j = 1; j <= 3 && i + j < lines.length; j++) {
@@ -467,6 +499,7 @@ function parseCAMSFromLines(lines, pageCount) {
       const candidates = [text.replace(/\t\t/g, ' ')];
       if (i > 0) candidates.push((lines[i - 1].text + ' ' + text).replace(/\t\t/g, ' '));
       if (i > 1) candidates.push((lines[i - 2].text + ' ' + lines[i - 1].text + ' ' + text).replace(/\t\t/g, ' '));
+      // if (text.match(/P15-icici/i)) { console.log(candidates); }
       // Try each candidate — earlier candidates may capture the ISIN, later
       // (longer) candidates may also capture the scheme name. Don't break early;
       // a single-line ISIN match without enough context to recover the scheme
@@ -474,6 +507,7 @@ function parseCAMSFromLines(lines, pageCount) {
       for (let cIdx = 0; cIdx < candidates.length; cIdx++) {
         const cand = candidates[cIdx];
         const isinTok = ISIN_TOLERANT_RE.exec(cand);
+        // if (text.match(/P15-icici/i)) { console.log(cand, isinTok); }
         if (!isinTok) continue;
         const isin = isinTok[1].replace(/\s+/g, '');
         if (!isinCheckDigitValid(isin)) continue;
@@ -495,6 +529,9 @@ function parseCAMSFromLines(lines, pageCount) {
         // Stop only once we have both isin and a usable scheme name.
         if (currentFund.isin && currentFund.schemeName) break;
       }
+    }
+    if (text.match(/P15-icici/i)) {
+      console.log(text, { currentFund });
     }
 
     // Opening Unit Balance
@@ -570,13 +607,13 @@ function parseCAMSFromLines(lines, pageCount) {
     // so we leave it out.
     let txnInvested = 0;
     for (const t of f.transactions) {
-      if (['PURCHASE','SIP','SWITCH_IN','DIVIDEND_REINVEST','STAMP_DUTY'].includes(t.type)) txnInvested += t.amount;
-      else if (['REDEMPTION','SWITCH_OUT'].includes(t.type)) txnInvested -= Math.abs(t.amount);
+      if (['PURCHASE', 'SIP', 'SWITCH_IN', 'DIVIDEND_REINVEST', 'STAMP_DUTY'].includes(t.type)) txnInvested += t.amount;
+      else if (['REDEMPTION', 'SWITCH_OUT'].includes(t.type)) txnInvested -= Math.abs(t.amount);
     }
     let txnUnits = f.openingBalance || 0;
     for (const t of f.transactions) {
-      if (['PURCHASE','SIP','SWITCH_IN','DIVIDEND_REINVEST'].includes(t.type)) txnUnits += t.units;
-      else if (['REDEMPTION','SWITCH_OUT'].includes(t.type)) txnUnits -= Math.abs(t.units);
+      if (['PURCHASE', 'SIP', 'SWITCH_IN', 'DIVIDEND_REINVEST'].includes(t.type)) txnUnits += t.units;
+      else if (['REDEMPTION', 'SWITCH_OUT'].includes(t.type)) txnUnits -= Math.abs(t.units);
     }
 
     // totalInvested: summary anchor wins; fall back to transaction sum.
@@ -592,7 +629,7 @@ function parseCAMSFromLines(lines, pageCount) {
       const hasPrePeriodUnits = (f.openingBalance || 0) > 0;
       if (f.transactions.length && !hasPrePeriodUnits && Math.abs(txnInvested - f.costValue) > 1) {
         warnings.push(
-          `${f.schemeName}: transaction history incomplete (sum ${Math.round(txnInvested).toLocaleString('en-IN')} vs summary ${Math.round(f.costValue).toLocaleString('en-IN')}) — summary totals used`
+          `${f.schemeName}: transaction history incomplete (sum ${Math.round(txnInvested).toLocaleString('en-IN')} vs summary ${Math.round(f.costValue).toLocaleString('en-IN')}) — summary totals used`,
         );
       }
     } else {
@@ -654,7 +691,7 @@ function parseCAMSFromLines(lines, pageCount) {
   if (!merged.length) {
     console.warn('[Mitra] parser produced no funds. Sample of extracted lines:');
     for (let i = 0; i < Math.min(lines.length, 80); i++) {
-      console.log(`L${i.toString().padStart(3,'0')}:`, JSON.stringify(lines[i].text));
+      console.log(`L${i.toString().padStart(3, '0')}:`, JSON.stringify(lines[i].text));
     }
   }
 
@@ -716,13 +753,13 @@ async function parseCAS(file, password) {
   if (format === 'KFINTECH') {
     throw Object.assign(
       new Error('KFintech statements are not supported yet. CAMS, CDSL, and NSDL are supported.'),
-      { code: 'UNSUPPORTED_KFINTECH' }
+      { code: 'UNSUPPORTED_KFINTECH' },
     );
   }
   if (format === 'UNKNOWN') {
     throw Object.assign(
       new Error('This does not look like a supported statement. Mitra supports CAMS, CDSL, and NSDL CAS PDFs.'),
-      { code: 'UNSUPPORTED_FORMAT' }
+      { code: 'UNSUPPORTED_FORMAT' },
     );
   }
   if (format === 'CAMS') return parseCAMSFromLines(probe, pdf.numPages);
